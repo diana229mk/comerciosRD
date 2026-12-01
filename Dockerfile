@@ -139,7 +139,9 @@ COPY deploy/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY deploy/nginx/private-storage.conf /etc/nginx/snippets/private-storage.conf
 COPY --from=assets /src/public /var/www/html/public
 
-RUN rm -f /var/www/html/public/storage \
+# Parches de seguridad de Alpine publicados después de la imagen base (Trivy).
+RUN apk upgrade --no-cache \
+    && rm -f /var/www/html/public/storage \
     && addgroup -S -g 33 appfiles \
     && addgroup nginx appfiles \
     && mkdir -p /srv/public-storage/products \
