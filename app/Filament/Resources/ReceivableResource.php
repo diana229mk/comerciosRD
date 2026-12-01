@@ -410,7 +410,8 @@ class ReceivableResource extends Resource
         return parent::getEloquentQuery()
             ->withoutGlobalScopes([
                 SoftDeletingScope::class,
-            ]);
+            ])
+            ->visibleInCurrentBranch();
     }
 
     public static function canViewAny(): bool

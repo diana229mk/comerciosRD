@@ -78,7 +78,7 @@ class HardwareDashboard extends Page
         // CxC aging (si módulo receivables activo)
         $aging = ['due_0_30' => 0.0, 'due_31_60' => 0.0, 'due_61_90' => 0.0, 'due_90_plus' => 0.0];
         if (class_exists(Receivable::class)) {
-            $rec = Receivable::query()->where('business_id', $bid)->where('status', '!=', 'pagada')->get();
+            $rec = Receivable::query()->visibleInCurrentBranch()->where('business_id', $bid)->where('status', '!=', 'pagada')->get();
             foreach ($rec as $r) {
                 $days = $r->due_date ? Carbon::parse($r->due_date)->diffInDays(now(), false) : 0;
                 $bal = (float) ($r->amount ?? 0) - (float) ($r->paid_amount ?? 0);

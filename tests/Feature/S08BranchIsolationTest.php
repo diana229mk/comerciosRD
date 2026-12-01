@@ -249,11 +249,11 @@ class S08BranchIsolationTest extends TestCase
         ]));
 
         $this->actAs($owner, $business);
-        $this->assertSame(1, Receivable::query()->count());
+        $this->assertSame(1, Receivable::query()->visibleInCurrentBranch()->count());
 
         $this->actAs($this->member($business, 'cashier', $a1), $business, $a1);
-        $this->assertSame(0, Receivable::query()->count());
-        $this->assertStringContainsString('select `sales`.`id` from `sales` where `sales`.`branch_id` =', Receivable::query()->toSql());
+        $this->assertSame(0, Receivable::query()->visibleInCurrentBranch()->count());
+        $this->assertStringContainsString('select `sales`.`id` from `sales` where `sales`.`branch_id` =', Receivable::query()->visibleInCurrentBranch()->toSql());
     }
 
     public function test_another_company_never_gets_access(): void

@@ -35,7 +35,7 @@ class CustomerCreateTest extends TestCase
             ],
         ]);
         $owner->businesses()->attach($business->id, ['role' => 'owner', 'is_active' => true]);
-        $seller->businesses()->attach($business->id, ['role' => 'seller', 'is_active' => true]);
+        $seller->businesses()->attach($business->id, ['role' => 'seller', 'is_active' => true, 'branch_id' => $business->ensureMainBranch()->id]);
 
         return compact('owner', 'seller', 'business');
     }

@@ -19,6 +19,7 @@ use App\Services\InventoryService;
 use App\Services\StockCountService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -61,6 +62,24 @@ class BranchAdminScopeTest extends TestCase
         ]);
 
         return compact('owner', 'business', 'main', 'other');
+    }
+
+    /**
+     * Siembra datos como lo haría un seeder (sin usuario autenticado): el
+     * personal de una sucursal no puede registrar operaciones en otra.
+     */
+    private function asSystem(callable $seed): mixed
+    {
+        $user = Auth::user();
+        Auth::forgetUser();
+
+        try {
+            return $seed();
+        } finally {
+            if ($user) {
+                Auth::setUser($user);
+            }
+        }
     }
 
     public function test_tenant_cannot_create_branches(): void
@@ -195,21 +214,21 @@ class BranchAdminScopeTest extends TestCase
         app()->instance('currentBusinessId', $business->id);
         app(BranchAccessContext::class)->forget();
 
-        $mainCount = StockCount::withoutBusinessScope()->forceCreate([
+        $mainCount = $this->asSystem(fn () => StockCount::withoutBusinessScope()->forceCreate([
             'business_id' => $business->id,
             'branch_id' => $main->id,
             'code' => 'CC-MAIN-001',
             'status' => StockCount::STATUS_IN_PROGRESS,
             'scope' => StockCount::SCOPE_FULL,
-        ]);
-        $otherCount = StockCount::withoutBusinessScope()->forceCreate([
+        ]));
+        $otherCount = $this->asSystem(fn () => StockCount::withoutBusinessScope()->forceCreate([
             'business_id' => $business->id,
             'branch_id' => $other->id,
             'code' => 'CC-OTHER-001',
             'status' => StockCount::STATUS_IN_PROGRESS,
             'scope' => StockCount::SCOPE_FULL,
-        ]);
-        $product = Product::withoutBusinessScope()->forceCreate([
+        ]));
+        $product = $this->asSystem(fn () => Product::withoutBusinessScope()->forceCreate([
             'business_id' => $business->id,
             'branch_id' => $main->id,
             'name' => 'Producto de otra sucursal',
@@ -219,15 +238,15 @@ class BranchAdminScopeTest extends TestCase
             'stock' => 5,
             'min_stock' => 0,
             'is_active' => true,
-        ]);
-        $foreignItem = StockCountItem::withoutBusinessScope()->forceCreate([
+        ]));
+        $foreignItem = $this->asSystem(fn () => StockCountItem::withoutBusinessScope()->forceCreate([
             'business_id' => $business->id,
             'branch_id' => $main->id,
             'stock_count_id' => $mainCount->id,
             'product_id' => $product->id,
             'expected_quantity' => 5,
             'unit_cost' => 10,
-        ]);
+        ]));
 
         $this->assertSame([$otherCount->id], StockCount::query()->pluck('id')->all());
 
@@ -308,7 +327,7 @@ class BranchAdminScopeTest extends TestCase
         app()->instance('currentBusinessId', $business->id);
         app(BranchAccessContext::class)->forget();
 
-        $product = Product::withoutBusinessScope()->forceCreate([
+        $product = $this->asSystem(fn () => Product::withoutBusinessScope()->forceCreate([
             'business_id' => $business->id,
             'name' => 'Producto por lotes',
             'sku' => 'SKU-BRANCH-BATCH-001',
@@ -317,8 +336,8 @@ class BranchAdminScopeTest extends TestCase
             'stock' => 5,
             'min_stock' => 0,
             'is_active' => true,
-        ]);
-        $mainBatch = ProductBatch::withoutBusinessScope()->forceCreate([
+        ]));
+        $mainBatch = $this->asSystem(fn () => ProductBatch::withoutBusinessScope()->forceCreate([
             'business_id' => $business->id,
             'product_id' => $product->id,
             'branch_id' => $main->id,
@@ -327,8 +346,8 @@ class BranchAdminScopeTest extends TestCase
             'initial_quantity' => 3,
             'cost' => 10,
             'is_blocked' => false,
-        ]);
-        ProductBatch::withoutBusinessScope()->forceCreate([
+        ]));
+        $this->asSystem(fn () => ProductBatch::withoutBusinessScope()->forceCreate([
             'business_id' => $business->id,
             'product_id' => $product->id,
             'branch_id' => $other->id,
@@ -337,7 +356,7 @@ class BranchAdminScopeTest extends TestCase
             'initial_quantity' => 2,
             'cost' => 10,
             'is_blocked' => false,
-        ]);
+        ]));
 
         $count = app(StockCountService::class)->open((string) $business->id);
 
@@ -423,7 +442,7 @@ class BranchAdminScopeTest extends TestCase
         }
 
         // Simula un snapshot inseguro generado antes de esta corrección.
-        $item = StockCountItem::withoutBusinessScope()->forceCreate([
+        $item = $this->asSystem(fn () => StockCountItem::withoutBusinessScope()->forceCreate([
             'business_id' => $business->id,
             'branch_id' => $main->id,
             'stock_count_id' => $count->id,
@@ -432,7 +451,7 @@ class BranchAdminScopeTest extends TestCase
             'expected_quantity' => 5,
             'counted_quantity' => 0,
             'unit_cost' => 10,
-        ]);
+        ]));
         try {
             $service->complete($count);
             $this->fail('An ambiguous legacy snapshot must not adjust aggregate stock.');
@@ -635,14 +654,14 @@ class BranchAdminScopeTest extends TestCase
             'name' => 'Catálogo compartido con saldos locales', 'sku' => 'SKU-COUNT-SAFE',
             'price' => 20, 'cost' => 10, 'stock' => 15, 'min_stock' => 0, 'is_active' => true,
         ]));
-        $mainBatch = ProductBatch::withoutBusinessScope()->forceCreate([
+        $mainBatch = $this->asSystem(fn () => ProductBatch::withoutBusinessScope()->forceCreate([
             'business_id' => $business->id, 'product_id' => $product->id, 'branch_id' => $main->id,
             'code' => 'COUNT-MAIN', 'quantity' => 10, 'initial_quantity' => 10, 'cost' => 10, 'is_blocked' => false,
-        ]);
-        $otherBatch = ProductBatch::withoutBusinessScope()->forceCreate([
+        ]));
+        $otherBatch = $this->asSystem(fn () => ProductBatch::withoutBusinessScope()->forceCreate([
             'business_id' => $business->id, 'product_id' => $product->id, 'branch_id' => $other->id,
             'code' => 'COUNT-OTHER', 'quantity' => 5, 'initial_quantity' => 5, 'cost' => 10, 'is_blocked' => false,
-        ]);
+        ]));
         $count = app(StockCountService::class)->open((string) $business->id);
         $count = app(StockCountService::class)->saveCount($count, [$count->items->sole()->id => 12]);
 

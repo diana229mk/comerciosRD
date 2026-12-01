@@ -288,7 +288,7 @@ class PosApiTest extends TestCase
             'owner_id' => $user->id,
             'is_active' => true,
         ]);
-        $cashier->businesses()->attach($business->id, ['role' => 'cashier', 'is_active' => true]);
+        $cashier->businesses()->attach($business->id, ['role' => 'cashier', 'is_active' => true, 'branch_id' => $business->ensureMainBranch()->id]);
         $this->actingAs($cashier);
 
         $result = app(AuthContextResolver::class)->apply($cashier, $business);
@@ -310,7 +310,7 @@ class PosApiTest extends TestCase
             'owner_id' => $owner->id,
             'is_active' => true,
         ]);
-        $cashier->businesses()->attach($business->id, ['role' => 'cashier', 'is_active' => true]);
+        $cashier->businesses()->attach($business->id, ['role' => 'cashier', 'is_active' => true, 'branch_id' => $business->ensureMainBranch()->id]);
         $this->actingAs($cashier);
 
         return compact('owner', 'cashier', 'business');
@@ -403,7 +403,7 @@ class PosApiTest extends TestCase
             'owner_id' => $owner->id,
             'is_active' => true,
         ]);
-        $seller->businesses()->attach($business->id, ['role' => 'seller', 'is_active' => true]);
+        $seller->businesses()->attach($business->id, ['role' => 'seller', 'is_active' => true, 'branch_id' => $business->ensureMainBranch()->id]);
         $this->actingAs($seller);
 
         $this->postJson('/caja/'.$business->slug.'/api/cash/open', [
@@ -501,8 +501,8 @@ class PosApiTest extends TestCase
             'owner_id' => $owner->id,
             'is_active' => true,
         ]);
-        $a->businesses()->attach($business->id, ['role' => 'cashier', 'is_active' => true]);
-        $b->businesses()->attach($business->id, ['role' => 'cashier', 'is_active' => true]);
+        $a->businesses()->attach($business->id, ['role' => 'cashier', 'is_active' => true, 'branch_id' => $business->ensureMainBranch()->id]);
+        $b->businesses()->attach($business->id, ['role' => 'cashier', 'is_active' => true, 'branch_id' => $business->ensureMainBranch()->id]);
 
         $product = Product::withoutBusinessScope()->forceCreate([
             'business_id' => $business->id,

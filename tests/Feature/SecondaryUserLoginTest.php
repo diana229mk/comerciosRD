@@ -42,6 +42,7 @@ class SecondaryUserLoginTest extends TestCase
         $user->businesses()->attach($business->id, [
             'role' => $role,
             'is_active' => true,
+            'branch_id' => $business->ensureMainBranch()->id,
             'joined_at' => now(),
         ]);
 

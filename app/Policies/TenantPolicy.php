@@ -64,7 +64,7 @@ abstract class TenantPolicy
      * S-08 — Guarda de sucursal en escrituras (update/delete/cancel/…).
      *
      * Aplica a modelos con ScopedByBranch y a cuentas por cobrar (sucursal de
-     * su venta). Devuelve:
+     * su venta; ver Receivable::scopeVisibleInCurrentBranch). Devuelve:
      *   - deny si el perfil es de solo lectura (contable consolidado);
      *   - denyAsNotFound (no filtra existencia) si el contexto está
      *     restringido a una sucursal y el registro es de otra o no tiene

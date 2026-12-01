@@ -398,12 +398,12 @@ class Reports extends Page implements HasForms
      */
     public function getReceivablesSummaryProperty(): array
     {
-        $pending = (float) Receivable::query()
+        $pending = (float) Receivable::query()->visibleInCurrentBranch()
             ->where('status', '!=', 'pagada')
             ->where('balance', '>', 0)
             ->sum('balance');
 
-        $overdue = (float) Receivable::query()
+        $overdue = (float) Receivable::query()->visibleInCurrentBranch()
             ->where('balance', '>', 0)
             ->where(function ($q) {
                 $q->where('status', 'vencida')
@@ -414,7 +414,7 @@ class Reports extends Page implements HasForms
             })
             ->sum('balance');
 
-        $count = (int) Receivable::query()
+        $count = (int) Receivable::query()->visibleInCurrentBranch()
             ->where('status', '!=', 'pagada')
             ->where('balance', '>', 0)
             ->count();
