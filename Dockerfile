@@ -3,7 +3,7 @@
 ARG PHP_IMAGE=php:8.3-fpm-bookworm
 ARG COMPOSER_IMAGE=composer:2.8
 ARG NODE_IMAGE=node:22-alpine
-ARG NGINX_IMAGE=nginx:1.28-alpine
+ARG NGINX_IMAGE=nginx:1.30-alpine
 
 FROM ${PHP_IMAGE} AS php-base
 
