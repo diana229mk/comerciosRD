@@ -3,8 +3,8 @@
 Fuente única de seguimiento hacia producción. Complementa, sin repetir, a
 [PRODUCTION_READINESS_AUDIT.md](PRODUCTION_READINESS_AUDIT.md).
 
-- **Rama:** `fix/production-readiness-payments-and-branches`.
-- **Último commit integrado:** `75a7415`, con push.
+- **Rama:** `main` (PR #1 fusionado el 2026-12-01, merge `c8effcb`; la rama de trabajo se conserva).
+- **Último commit integrado:** `c8effcb`; CI de `main` run `46657077624` 5/5 PASS.
 - **Corte de este checklist:** 2026-12-01.
 - **Estrategia vigente (decisión del responsable, 2026-12-01):** los datos de `comercios_rd` son simulados y no se migran; producción arranca vacía; sin reconstrucciones locales mientras falte espacio; builds y pruebas en GitHub Actions (migraciones autorizadas solo en bases efímeras de CI); validación de infraestructura en staging de DigitalOcean; Pint pospuesto; e-CF desactivado.
 
@@ -32,7 +32,7 @@ reales; P2 se exige antes de escalar.
 | ID | Tarea | Prioridad | Estado | Evidencia | Bloqueo | Próxima acción |
 |---|---|---|---|---|---|---|
 | D-01 | Inventario Git y cambios pendientes | P0 | PASS | 43 cambios sin commit (2026-11-22), repartidos en los grupos A–F sin solapamientos y un archivo local excluido. La rama está alineada con `origin`. | — | — |
-| D-02 | Rama de integración frente a `main` | P0 | PREP | PR #1 (https://github.com/diana229mk/comerciosRD/pull/1), head `a9d6694`: MERGEABLE/CLEAN, 0 commits por detrás de `main`, CI run `45039863715` 5/5 jobs PASS. Sin revisión aprobada; `main` sin protección de rama. | Fusión requiere autorización | Autorizar la fusión; antes, commitear este checklist en la rama. |
+| D-02 | Rama de integración frente a `main` | P0 | PASS | PR #1 fusionado en `main` el 2026-12-01 (merge `c8effcb`, head `b1eeb73`) tras CI 5/5 PASS (run `46653821522`). CI de `main` 5/5 PASS (run `46657077624`). Sin despliegue automático: único workflow `ci.yml`, `contents: read`, sin secretos, entornos, webhooks ni publicación de imágenes; 0 deployments en GitHub. | — | — |
 | D-03 | Vulnerabilidades de dependencias (`composer audit --locked`) | P0 | PASS | 2026-11-22: `laravel/framework` 12.73.0. 2026-12-01: CI falló por 20 avisos publicados el 2026-11-25 (Filament, Symfony, `league/csv`); actualización acotada a parches: Filament 3.3.54→3.3.59, Livewire 3.8.12, Symfony `http-kernel`/`http-foundation`/`html-sanitizer` 7.4.25, `mailer`/`routing` 7.4.24, `league/csv` 9.30.1; assets de Filament republicados. `composer audit --locked`: sin avisos. Validado en CI (ver Registro). | — | — |
 | D-04 | Vulnerabilidades JS e imagen base | P1 | PASS | `npm audit --omit=dev`: 0 vulnerabilidades. Trivy sobre la imagen de producción (`--target app`): sin CRITICAL/HIGH con parche, CI run `45037433737` (commit `c3c8912`, PR #1). | — | — |
 | D-05 | Alcance de e-CF | P0 | PASS | `ECF_ENABLED=false` está fijado en `compose.production.yaml` y lo exige `docker/production-guard.sh`. | — | — |
@@ -41,12 +41,12 @@ reales; P2 se exige antes de escalar.
 
 | ID | Tarea | Prioridad | Estado | Evidencia | Bloqueo | Próxima acción |
 |---|---|---|---|---|---|---|
-| G-A | Commit A: branch scope en `SaleObserver`, `AccountingOutboxService` y `PosApiTest` | P0 | PASS | Diff en `commits/A.diff`, validado en V-01 (imagen `20261122`, 485 PASS + TLS 16/123). | — | Commit local `5b93600`; push pendiente de autorización (D-02). |
-| G-B | Commit B: proxies, Redis TLS, preflight y disco público | P0 | PASS | Diff en `commits/B.diff`, validado en V-01 (imagen `20261122`, 485 PASS + TLS 16/123). Incluye las claves `portability.db_username/password` que usa F. Los tests `EdgeSecurityTest`, `SecurityPreflightTest` y `RedisTlsTest` se incluyen en el commit. | — | Commit local `2b9dccc`; push pendiente de autorización (D-02). |
-| G-C | Commit C: paquete DigitalOcean (con separación de cuentas, rollback y monitor) | P0 | PASS | `commits/C.diff` regenerado: 21 archivos (incluye `rollback-do.sh`, `ops-check.sh`, `mysql-accounts.template` y `tests/deploy/production-guard-roles.sh`); validado en V-01 (imagen `20261122`, 485 PASS + TLS 16/123). Escaneo de secretos: solo marcadores `REPLACE_WITH_*` y valores de prueba. | — | Commit local `6266714`; push pendiente de autorización (D-02). |
-| G-D | Commit D: `composer.lock` y `.dockerignore` | P0 | PASS | Incluye Symfony y Laravel 12.73.0. Audit limpio; validado en V-01 (imagen `20261122`, 485 PASS + TLS 16/123). | — | Commit local `4437e45`; push pendiente de autorización (D-02). |
-| G-F | Commit F: `LoginUnlock`, credenciales de backup, CI y checklist | P0 | PASS | 5 archivos: `LoginUnlock.php`, `PortabilityBackup.php`, `PortabilityWorkflowTest.php`, `.github/workflows/ci.yml`, `DEPLOYMENT_FINAL_CHECKLIST.md`; validado en V-01 (imagen `20261122`, 485 PASS + TLS 16/123). Depende de B (config) y C (script del guard que usa CI). | — | Commit local `cdc3b08`; push pendiente de autorización (D-02). |
-| G-E | Commit E: estado consolidado en la auditoría | P1 | PASS | Registra las 483 pruebas y `MysqlTlsTest` 16/123. | — | Commit local `c8a9d6c`; push pendiente de autorización (D-02). |
+| G-A | Commit A: branch scope en `SaleObserver`, `AccountingOutboxService` y `PosApiTest` | P0 | PASS | Diff en `commits/A.diff`, validado en V-01 (imagen `20261122`, 485 PASS + TLS 16/123). | — | Commit `5b93600`, integrado en `main` (`c8effcb`). |
+| G-B | Commit B: proxies, Redis TLS, preflight y disco público | P0 | PASS | Diff en `commits/B.diff`, validado en V-01 (imagen `20261122`, 485 PASS + TLS 16/123). Incluye las claves `portability.db_username/password` que usa F. Los tests `EdgeSecurityTest`, `SecurityPreflightTest` y `RedisTlsTest` se incluyen en el commit. | — | Commit `2b9dccc`, integrado en `main` (`c8effcb`). |
+| G-C | Commit C: paquete DigitalOcean (con separación de cuentas, rollback y monitor) | P0 | PASS | `commits/C.diff` regenerado: 21 archivos (incluye `rollback-do.sh`, `ops-check.sh`, `mysql-accounts.template` y `tests/deploy/production-guard-roles.sh`); validado en V-01 (imagen `20261122`, 485 PASS + TLS 16/123). Escaneo de secretos: solo marcadores `REPLACE_WITH_*` y valores de prueba. | — | Commit `6266714`, integrado en `main` (`c8effcb`). |
+| G-D | Commit D: `composer.lock` y `.dockerignore` | P0 | PASS | Incluye Symfony y Laravel 12.73.0. Audit limpio; validado en V-01 (imagen `20261122`, 485 PASS + TLS 16/123). | — | Commit `4437e45`, integrado en `main` (`c8effcb`). |
+| G-F | Commit F: `LoginUnlock`, credenciales de backup, CI y checklist | P0 | PASS | 5 archivos: `LoginUnlock.php`, `PortabilityBackup.php`, `PortabilityWorkflowTest.php`, `.github/workflows/ci.yml`, `DEPLOYMENT_FINAL_CHECKLIST.md`; validado en V-01 (imagen `20261122`, 485 PASS + TLS 16/123). Depende de B (config) y C (script del guard que usa CI). | — | Commit `cdc3b08`, integrado en `main` (`c8effcb`). |
+| G-E | Commit E: estado consolidado en la auditoría | P1 | PASS | Registra las 483 pruebas y `MysqlTlsTest` 16/123. | — | Commit `c8a9d6c`, integrado en `main` (`c8effcb`). |
 | G-X | Excluir `compose.data02-validation.yaml` | P1 | PASS | Queda sin rastrear por decisión del responsable. | — | — |
 
 ## FASE 3 — Seguridad y bases de datos
@@ -90,9 +90,9 @@ reales; P2 se exige antes de escalar.
 
 | ID | Tarea | Prioridad | Estado | Evidencia | Bloqueo | Próxima acción |
 |---|---|---|---|---|---|---|
-| P-01 | CI: validación, lint y pruebas en GitHub Actions | P1 | PASS | `.github/workflows/ci.yml`: CI run `45037433737` (commit `c3c8912`, PR #1): validación estática, dependencias JS, Unit en Docker aislado (127/264) y escaneo de imagen, 4/4 PASS. Primera ejecución falló por `restrict-test-user.sql` ignorado por git y `trivy-action@0.28.0` inexistente; corregido en `c3c8912` (Trivy fijado por SHA a v0.36.0). | — | — |
+| P-01 | CI: validación, lint y pruebas en GitHub Actions | P1 | PASS | `.github/workflows/ci.yml` en `main`: validación estática y `composer audit`, dependencias JS, Unit, Feature e Integration en Docker aislado y escaneo Trivy. 5/5 PASS en `main` (run `46657077624`). | — | — |
 | P-02 | Despliegue reproducible con imágenes etiquetadas por commit | P0 | PREP | `deploy-do.sh` exige checkout limpio, etiqueta `comercios-rd-{php,nginx}:<sha12>` y registra `deploy-state/current` y `previous`. | V-02 | Ensayar en staging. |
-| P-03 | Escaneo de vulnerabilidades de las imágenes | P1 | PASS | Trivy v0.36.0 (fijado por SHA) en CI: CRITICAL/HIGH con parche, `exit-code: 1`; PASS en CI run `45037433737` (commit `c3c8912`, PR #1). | — | — |
+| P-03 | Escaneo de vulnerabilidades de las imágenes | P1 | PASS | Trivy v0.36.0 (fijado por SHA), CRITICAL/HIGH con parche, `exit-code: 1`. 2026-12-01: falló por 6 CVE de Debian (linux-pam, zstd, linux-libc-dev); corregido con `apt-get upgrade` en la etapa base (`b1eeb73`); PASS en run `46653821522` y en `main`. | — | — |
 | P-04 | Respaldo obligatorio antes de migrar | P0 | PREP | `deploy-do.sh` ejecuta `portability:backup` (cuenta de backup) antes de `migrate`; si falla, no migra. También registra `schema-changed-<sha>`. | V-02 | Ensayar en staging. |
 | P-05 | Rollback de código separado del de esquema | P0 | PREP | `deploy-scripts/rollback-do.sh` (sin build, sin migraciones, conserva réplicas). Se niega si un despliegue posterior migró. Probado con un `docker` simulado: 6/6 casos. | V-07 | Ensayar en staging. |
 | P-07 | Pint como puerta de CI | P2 | PEND | 235 archivos heredados no cumplen el estilo. Pospuesto por decisión del responsable (2026-12-01). | — | Tras el lanzamiento: reformatear en un commit aislado, sin cambios de lógica. |
@@ -103,7 +103,7 @@ reales; P2 se exige antes de escalar.
 
 | ID | Tarea | Prioridad | Estado | Evidencia | Bloqueo | Próxima acción |
 |---|---|---|---|---|---|---|
-| V-01 | Reconstruir la imagen de pruebas y ejecutar la suite completa tras A–F | P0 | PASS | Imagen `20261122` (`04724f14`), 2026-11-22: Unit 127, Feature 295 (2 omitidas, LiveSmoke), Concurrencia CxC 16, Colas contables 41, Restauración MySQL 6: **485 PASS**. `MysqlTlsTest` 16/123 PASS. `comercios_rd` sin cambios (72 72 2 76). | — | No repetir salvo cambios de código. |
+| V-01 | Reconstruir la imagen de pruebas y ejecutar la suite completa tras A–F | P0 | PASS | Local 2026-11-22: imagen `20261122` (`04724f14`), 485 PASS y TLS 16/123 (histórico). Vigente 2026-12-01 en CI (tras parches de dependencias y de la imagen base): run `46653821522` y `main` `46657077624`: Unit 127/264, Feature 295/1389 (2 omitidas), CxC 16/450, colas 41/1005, restauración 6/47, TLS 16/123, Trivy sin CRITICAL/HIGH con parche. | — | Las validaciones siguientes se ejecutan en CI, no en local. |
 | V-02 | Staging en DigitalOcean (Droplet y base separados de producción) | P0 | BLOQ | — | F-05 | Desplegar con `deploy-do.sh` y `COMERCIOS_ENV_FILE` de staging. |
 | V-03 | Healthchecks y `/up` en staging | P0 | BLOQ | — | V-02 | — |
 | V-04 | Prueba funcional de humo (login con 2FA, venta, crédito, cobro, devolución, caja, reportes) | P0 | BLOQ | — | V-02 | Seguir un guion de aceptación. |
@@ -129,7 +129,6 @@ Todas las tareas no cerradas. Ninguna reclasificación retira controles de segur
 
 | ID | Necesidad | Motivo |
 |---|---|---|
-| D-02 | CRÍTICA | Integra en `main` el código validado. |
 | S-05 | CRÍTICA | Cuentas separadas (app DML, migrador, backup) en Managed MySQL. |
 | F-01 | CRÍTICA | Migraciones solo con la cuenta del migrador; se verifica en V-02. |
 | F-05 | CRÍTICA | Sin recursos de DigitalOcean no hay staging ni producción. |
@@ -158,7 +157,7 @@ Todas las tareas no cerradas. Ninguna reclasificación retira controles de segur
 
 ## Ruta crítica hacia producción
 
-1. **CI y fusión (en curso):** CI verde en el PR #1 y fusión en `main`. El único workflow (`ci.yml`) tiene `contents: read`, sin secretos, entornos ni webhooks, y no publica imágenes: no hay despliegue automático.
+1. **CI y fusión (hecho):** PR #1 fusionado en `main` (`c8effcb`), CI 5/5 PASS. El único workflow (`ci.yml`) tiene `contents: read`, sin secretos, entornos ni webhooks, y no publica imágenes: no hay despliegue automático.
 2. **Recursos de staging (responsable):** cuenta con 2FA, VPC, Droplet, Managed MySQL 8.4, Cloud Firewall, `staging.<dominio>`, correo ACME, SMTP e IP de administración (filas 1–10 y 12 de `docs/digitalocean.md`; Spaces es opcional).
 3. **Staging:** `bootstrap-droplet.sh` → `init-do-env.sh` → cuentas MySQL como `doadmin` (S-05) → `deploy-do.sh` (P-02, P-04, F-01, F-09) → `/up` y healthchecks (V-03).
 4. **Verificación externa:** `nmap` y `curl -I` (V-05, F-06, F-08, S-12); humo funcional con usuario master 2FA (V-04, O-05).
@@ -192,3 +191,5 @@ Todas las tareas no cerradas. Ninguna reclasificación retira controles de segur
 | 2026-12-01 | Revalidación V-01 sin reconstruir: árbol actual frente al manifiesto de la imagen `20261122` (`04724f14`) | Solo difieren `.gitignore`, este checklist, `compose.ci.yaml` y `deploy/nginx/default.conf`; ningún archivo PHP ni de pruebas. Contexto de build sin archivos sensibles. CI `45039863715` sobre `a9d6694`: Unit 127/264, Feature 295/1389 (2 omitidas), CxC 16/450, colas 41/1005, restauración 6/47, TLS 16/123. Reconstrucción local no ejecutada: requiere sudo interactivo y hay 2,7 GB libres (mínimo 3 GB). `comercios_rd` no tocado. |
 | 2026-12-01 | Nueva estrategia del responsable: O-01 N/A (datos simulados), base vacía ratificada, sin builds locales (F-14 N/A), Pint pospuesto, pruebas en CI, clasificación de tareas y ruta crítica | Respaldos, volúmenes e imágenes locales conservados; `comercios_rd` no tocado |
 | 2026-12-01 | CI `46651403445` (`bea404e`) falló en `composer audit`: avisos nuevos del 2026-11-25. Actualización de seguridad acotada de Composer y assets de Filament | Ver D-03; la validación funcional pasa a CI (V-01 local queda histórico) |
+| 2026-12-01 | Trivy: 6 CVE de Debian con parche; `apt-get upgrade` en la imagen base (`b1eeb73`) | CI run `46653821522` 5/5 PASS |
+| 2026-12-01 | Fusión del PR #1 en `main` (merge `c8effcb`), autorizada por el responsable | CI de `main` run `46657077624` 5/5 PASS; 0 deployments; rama de trabajo conservada |
