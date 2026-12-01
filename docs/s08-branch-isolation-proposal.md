@@ -1,6 +1,9 @@
 # S-08 — Aislamiento entre sucursales: análisis y propuesta
 
-Estado: **propuesta autorizada (2026-12-01), en implementación**. No se ha cambiado código: la corrección modifica la atribución de ventas, la disponibilidad de stock y la visibilidad de datos financieros.
+Estado: **propuesta autorizada (2026-12-01); implementación dividida en dos PR**:
+
+- **PR-A** (PR #3, rama `feat/s08-branch-isolation`, borrador, sin fusionar): visibilidad, roles, creación fallo-cerrado y CxC (P1–P3, P6 parcial, P7, P8). Detalle en «Estado de la implementación».
+- **PR-B** (pendiente de aprobar el diseño): existencias por sucursal, catálogo compartido y transferencias (P4, P5, resto de P6). Toca la lógica de inventario y venta, por lo que se presenta antes de codificar («Diseño propuesto para PR-B»).
 
 ## Reglas de negocio (responsable, 2026-12-01)
 
@@ -45,3 +48,34 @@ Decisiones del responsable (2026-12-01), con la propuesta autorizada para implem
 3. **Venta sin stock local:** se bloquea (P5).
 
 Esfuerzo estimado: de 2 a 3 días de desarrollo, más CI. Se hace en una rama con PR y CI 5/5; nada se fusiona sin tu autorización.
+
+## Estado de la implementación (PR-A, PR #3)
+
+| Cambio | Archivos | Resuelve |
+|---|---|---|
+| `BranchScope` sin `OR branch_id IS NULL`; solo el catálogo (`Product::branchlessRecordsAreShared()`) conserva los NULL como compartidos | `app/Scopes/BranchScope.php`, `app/Models/Product.php` | G1 |
+| Aislamiento siempre activo (se ignora la feature `strict_branch_scope`); consolidado solo para owner, master, admin sin sucursal asignada y accountant (solo lectura); un rol de sucursal sin sucursal asignada se deniega | `app/Services/BranchAccessContext.php`, `BranchAccessSnapshot.php`, `AuthContextResolver.php`, `app/Livewire/BranchSwitcher.php` | G2, decisiones 1 y 2 |
+| Creación fallo-cerrado: sin sucursal resuelta y con varias activas se rechaza; con una sola se atribuye a ella; el personal de una sucursal no registra operaciones en otra; el accountant no crea | `app/Traits/TracksBranch.php` | G1, G2 (P3) |
+| Políticas: solo lectura para accountant; escritura sobre registros de otra sucursal o NULL → 404 | `app/Policies/TenantPolicy.php` y políticas operativas | G1, G5 |
+| CxC visibles por la sucursal de su venta (`Receivable::visibleInCurrentBranch()`) en recurso, widgets y reportes; las CxC manuales quedan en el consolidado. No es global para no alterar las lecturas internas de integridad de crédito (`SaleCreditService`) | `app/Models/Receivable.php`, `ReceivableResource.php`, `Widgets/Receivables*.php`, `Pages/Reports.php`, `Pages/HardwareDashboard.php` | G5 (CxC) |
+| CxP sin sucursal: solo roles consolidados | `PayableResource.php` | G5 |
+| `SalesDaily` con scope de sucursal | `app/Models/SalesDaily.php` | G5 (reportes) |
+| Pruebas | `tests/Feature/S08BranchIsolationTest.php` (11 casos) y fixtures de pruebas existentes con sucursal asignada | P8 |
+
+Sin migraciones ni cambios de esquema. Sin cambios en cálculos de totales, ITBIS, crédito ni contabilidad.
+
+## Diseño propuesto para PR-B (requiere aprobación)
+
+Hoy la existencia es una columna global: `products.stock` y `product_variants.stock`. Solo los lotes (`product_batches.branch_id`) son por sucursal. 15 servicios leen `stock` (venta, cotización, POS, compras, conteos, alertas, reposición y analítica). El modelo actual aproxima la existencia por sucursal con «productos locales» (`products.branch_id`), lo que contradice el catálogo compartido.
+
+| # | Cambio | Impacto |
+|---|---|---|
+| B1 | Tabla nueva `branch_stocks` (`business_id`, `branch_id`, `product_id`, `product_variant_id` nullable, `quantity` decimal, único por combinación). Es la existencia autoritativa por sucursal. Migración aditiva; producción arranca vacía, sin backfill. | Esquema nuevo |
+| B2 | `InventoryService` es el único escritor: bloquea la fila (`lockForUpdate`) de la sucursal de la operación, valida y actualiza `branch_stocks`, `inventory_movements` y el total consolidado `products.stock`/`variants.stock` en la misma transacción. | Venta, devolución, compra, ajuste y conteo |
+| B3 | Venta y cotización validan la existencia de la sucursal de la venta; si no alcanza se bloquea (decisión 3). Lotes: FEFO solo con lotes de la sucursal; `product_batches.branch_id` obligatorio para lotes nuevos; sin «fondo común» NULL. | Una venta puede fallar aunque otra sucursal tenga stock |
+| B4 | Catálogo compartido: `Product` sin `ScopedByBranch` ni `TracksBranch`; `products.branch_id` queda en desuso. POS, búsqueda y alertas muestran la existencia de la sucursal activa; el consolidado muestra el total y el desglose. | Mismo producto y precio en todas las sucursales |
+| B5 | Transferencias entre sucursales (`StockTransfer` con `from_branch_id`/`to_branch_id`): salida y entrada atómicas, visibles en origen y destino; sin cambio de costo. | Reabastecimiento entre sucursales |
+| B6 | Conteos, alertas de mínimo, reposición y analítica (rotación, pronóstico, liquidación) por sucursal; el consolidado suma. | Corrige la agregación entre sucursales que hoy ve el supervisor |
+| B7 | Pruebas en CI: venta en A1 no descuenta A2; venta sin stock local bloqueada; transferencia conserva el total; concurrencia en la misma fila; consolidado = suma. | Evita regresiones |
+
+Riesgo: alto (lógica de inventario y venta). Esfuerzo: 3 a 5 días más CI. Mientras PR-B no se apruebe, un producto con `branch_id` sigue siendo «local» de su sucursal, y uno NULL es compartido con existencia común.
