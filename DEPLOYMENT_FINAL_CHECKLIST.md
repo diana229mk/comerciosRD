@@ -5,7 +5,8 @@ Fuente única de seguimiento hacia producción. Complementa, sin repetir, a
 
 - **Rama:** `fix/production-readiness-payments-and-branches`.
 - **Último commit integrado:** `75a7415`, con push.
-- **Corte de este checklist:** 2026-11-22.
+- **Corte de este checklist:** 2026-12-01.
+- **Estrategia vigente (decisión del responsable, 2026-12-01):** los datos de `comercios_rd` son simulados y no se migran; producción arranca vacía; sin reconstrucciones locales mientras falte espacio; builds y pruebas en GitHub Actions (migraciones autorizadas solo en bases efímeras de CI); validación de infraestructura en staging de DigitalOcean; Pint pospuesto; e-CF desactivado.
 
 **Estado de producción: NO APTO.** La activación requiere, además, la
 autorización expresa del responsable.
@@ -21,6 +22,8 @@ autorización expresa del responsable.
 | **BLOQ** | Bloqueado por una dependencia externa o una autorización. |
 | **N/A** | No aplica. |
 
+**Necesidad para el lanzamiento** (sección «Clasificación para el lanzamiento»): CRÍTICA (indispensable para producción), NECESARIA (antes del lanzamiento), POSPONIBLE (después), N/A.
+
 **Prioridades:** P0 bloquea el despliegue; P1 se exige antes de recibir datos
 reales; P2 se exige antes de escalar.
 
@@ -29,7 +32,7 @@ reales; P2 se exige antes de escalar.
 | ID | Tarea | Prioridad | Estado | Evidencia | Bloqueo | Próxima acción |
 |---|---|---|---|---|---|---|
 | D-01 | Inventario Git y cambios pendientes | P0 | PASS | 43 cambios sin commit (2026-11-22), repartidos en los grupos A–F sin solapamientos y un archivo local excluido. La rama está alineada con `origin`. | — | — |
-| D-02 | Rama de integración frente a `main` | P0 | PREP | PR #1 abierto hacia `main` (https://github.com/diana229mk/comerciosRD/pull/1); rama publicada. CI run `45037433737` (commit `c3c8912`, PR #1): 4/4 jobs PASS. | Fusión requiere autorización | Revisar y autorizar la fusión del PR #1. |
+| D-02 | Rama de integración frente a `main` | P0 | PREP | PR #1 (https://github.com/diana229mk/comerciosRD/pull/1), head `a9d6694`: MERGEABLE/CLEAN, 0 commits por detrás de `main`, CI run `45039863715` 5/5 jobs PASS. Sin revisión aprobada; `main` sin protección de rama. | Fusión requiere autorización | Autorizar la fusión; antes, commitear este checklist en la rama. |
 | D-03 | Vulnerabilidades de dependencias (`composer audit --locked`) | P0 | PASS | 2026-11-22: `laravel/framework` 12.70.1 → 12.73.0 (solo ese paquete). `composer audit --locked`: sin avisos. Validado en V-01 (485 PASS). | — | — |
 | D-04 | Vulnerabilidades JS e imagen base | P1 | PASS | `npm audit --omit=dev`: 0 vulnerabilidades. Trivy sobre la imagen de producción (`--target app`): sin CRITICAL/HIGH con parche, CI run `45037433737` (commit `c3c8912`, PR #1). | — | — |
 | D-05 | Alcance de e-CF | P0 | PASS | `ECF_ENABLED=false` está fijado en `compose.production.yaml` y lo exige `docker/production-guard.sh`. | — | — |
@@ -60,7 +63,7 @@ reales; P2 se exige antes de escalar.
 | S-08 | SEC-03: contrato de registros con `branch_id` NULL | P1 | PEND | La auditoría lo marca PENDIENTE de definición funcional. No se demostró un IDOR entre empresas. | Decisión de producto | Definir por entidad qué se comparte entre sucursales. |
 | S-09 | Integridad financiera (cobros duplicados, sobrepago, idempotencia, concurrencia) | P0 | PASS | Suite de 2026-11-21 con imagen `20261121b`: Financial 50/201, SaleCredit 42/112, concurrencia CxC 16/16, cola contable 41/41. | — | — |
 | S-10 | Reembolsos, caja y asientos | P0 | HIST | Incluidos en Feature (295) y en las regresiones F1, INF-02 e INF-04. | — | — |
-| S-11 | Legado de INF-05 (ventas antiguas sin evento) y reconciliador | P1 | PEND | La auditoría lo deja PENDIENTE. Con una base nueva en DigitalOcean no hay legado si no se migran datos. | Decidir si se migran datos de `comercios_rd` | Definir la carga inicial (O-07). |
+| S-11 | Legado de INF-05 (ventas antiguas sin evento) y reconciliador | P1 | N/A | Con base vacía (O-07) no hay ventas heredadas sin evento; el reconciliador de outbox sigue activo para ventas nuevas. | — | — |
 | S-12 | HTTP-01: encabezados duplicados entre Nginx y el middleware | P2 | PREP | Commit `3b87eb2`: Nginx oculta los tres encabezados de FastCGI y los emite una sola vez desde el bloque `server`. `nginx -t` PASS en CI (run `45037978747`). | V-05 | Verificar en staging que cada encabezado aparece una vez (HTML, estáticos y errores). |
 | S-13 | TLS de MySQL | P0 | PASS | `MysqlTlsTest` 16/123 el 2026-11-22 (`TLS_AES_256_GCM_SHA384`, rechazo de CA incorrecta, de hostname discordante y de servidor sin TLS). | — | — |
 
@@ -72,7 +75,7 @@ reales; P2 se exige antes de escalar.
 | F-02 | Credenciales de backup separadas para `portability:backup` | P0 | PASS | `PORTABILITY_DB_USERNAME`/`PASSWORD` solo en el scheduler (`backup.env`). El guard exige backup.env y rechaza reutilizar la cuenta de la app. Dos pruebas nuevas en `PortabilityWorkflowTest`, aprobadas en V-01. | — | Confirmar la cuenta de backup en staging (V-04). |
 | F-03 | `login:unlock --all` sin `TRUNCATE` | P1 | PASS | `LoginUnlock.php`: `delete()`. `php -l` y Pint OK; suite V-01 485 PASS. | — | — |
 | F-04 | Producción falla en cerrado (production guard y preflight estricto) | P0 | HIST | `docker/production-guard.sh` y `SecurityPreflightTest` dentro de las 483. | — | — |
-| F-05 | Droplet, VPC, Managed MySQL 8.4, dominio, DNS y correo SMTP | P0 | BLOQ | No existen o no se han verificado. | Cuenta de DigitalOcean, dominio y proveedor SMTP | El responsable crea los recursos (lista en `docs/digitalocean.md`). |
+| F-05 | Droplet, VPC, Managed MySQL 8.4, dominio, DNS y correo SMTP | P0 | BLOQ | Lista exacta en `docs/digitalocean.md` («Dependencias externas antes de staging»): 12 recursos por entorno. | Cuenta DigitalOcean, dominio, SMTP, IP de administración | El responsable crea los recursos de staging y comparte región, dominio, IP y proveedor SMTP. |
 | F-06 | Cloud Firewall (22 solo desde la IP de administración; 80 y 443 públicos) | P0 | BLOQ | Solo documentado. Docker publica puertos por encima de `ufw`, así que hace falta el firewall de DigitalOcean. | F-05 | Crearlo y verificarlo con un escaneo externo en staging. |
 | F-07 | Endurecimiento SSH (claves, sin root ni contraseña) y actualizaciones automáticas | P1 | PREP | `bootstrap-droplet.sh`: `unattended-upgrades` y un drop-in de sshd (sin contraseña, root solo con clave, `MaxAuthTries 3`). Se aplica solo si existe una clave y `sshd -t` pasa. | F-05 | Verificarlo en el Droplet de staging. |
 | F-08 | HTTPS automático (Caddy y ACME) | P0 | PREP | `deploy/caddy/Caddyfile`. Sin verificar: requiere DNS. | F-05 | Verificarlo en staging. |
@@ -81,7 +84,7 @@ reales; P2 se exige antes de escalar.
 | F-11 | Logs con rotación | P1 | PREP | json-file de 10 MB × 5 y `LOG_CHANNEL=stderr`. | — | Verificarlo en staging. |
 | F-12 | Archivos privados fuera de `public/` | P0 | HIST | Pruebas de documentos privados dentro de las 483. | — | — |
 | F-13 | Almacenamiento: disco local en el primer nodo; Spaces para escalar | P2 | PREP | El disco público es configurable (grupo B). | — | — |
-| F-14 | Capacidad de almacenamiento del host de trabajo | P1 | PASS | 6,8 GB libres (88 %). Imagen `:20261121` retirada. | — | No construir más imágenes sin comprobar el espacio. |
+| F-14 | Capacidad de almacenamiento del host de trabajo | P1 | N/A | 2026-12-01: 2,7 GB libres (95 %), por debajo del mínimo de 3 GB para construir. Por decisión del responsable no se reconstruyen imágenes localmente; builds y pruebas pasan a GitHub Actions (P-01, P-08). Imágenes, volúmenes y respaldos locales se conservan. | — | — |
 
 ## FASE 5 — Automatización del despliegue
 
@@ -92,8 +95,8 @@ reales; P2 se exige antes de escalar.
 | P-03 | Escaneo de vulnerabilidades de las imágenes | P1 | PASS | Trivy v0.36.0 (fijado por SHA) en CI: CRITICAL/HIGH con parche, `exit-code: 1`; PASS en CI run `45037433737` (commit `c3c8912`, PR #1). | — | — |
 | P-04 | Respaldo obligatorio antes de migrar | P0 | PREP | `deploy-do.sh` ejecuta `portability:backup` (cuenta de backup) antes de `migrate`; si falla, no migra. También registra `schema-changed-<sha>`. | V-02 | Ensayar en staging. |
 | P-05 | Rollback de código separado del de esquema | P0 | PREP | `deploy-scripts/rollback-do.sh` (sin build, sin migraciones, conserva réplicas). Se niega si un despliegue posterior migró. Probado con un `docker` simulado: 6/6 casos. | V-07 | Ensayar en staging. |
-| P-07 | Pint como puerta de CI | P2 | PEND | 235 archivos heredados no cumplen el estilo. | — | Reformatear en un commit aislado, sin cambios de lógica. |
-| P-08 | Suites Feature e Integration en CI | P1 | PEND | Necesitan un esquema de pruebas aprovisionado (hoy se hace con fixtures por entorno). | — | Diseñar un job que migre `comercios_rd_storage_test` en un MySQL efímero. |
+| P-07 | Pint como puerta de CI | P2 | PEND | 235 archivos heredados no cumplen el estilo. Pospuesto por decisión del responsable (2026-12-01). | — | Tras el lanzamiento: reformatear en un commit aislado, sin cambios de lógica. |
+| P-08 | Suites Feature e Integration en CI | P1 | PASS | Job `feature-integration` + `compose.ci.yaml`: MySQL 8.4 efímero (tmpfs), sonda negativa del guard, 72 migraciones con el usuario de pruebas restringido, Feature 295/1389 (2 omitidas), CxC 16/450, colas 41/1005, restauración 6/47, `MysqlTlsTest` 16/123. CI run `45039863715`: 5/5 jobs PASS. | — | — |
 | P-06 | Procedimiento ante un fallo de despliegue | P0 | PREP | `docs/digitalocean.md`, sección «Fallo de despliegue y rollback»: tres escenarios, mantenimiento y restauración en una base nueva. | V-07 | — |
 
 ## FASE 6 — Validación en staging
@@ -112,13 +115,61 @@ reales; P2 se exige antes de escalar.
 
 | ID | Tarea | Prioridad | Estado | Evidencia | Bloqueo | Próxima acción |
 |---|---|---|---|---|---|---|
-| O-01 | Copia externa cifrada del respaldo de `comercios_rd` | P0 | BLOQ | Aplazada: el responsable no tiene USB. | Medio externo | Usar USB o Spaces cifrado. |
-| O-02 | Backups automáticos fuera del Droplet | P0 | PEND | Managed MySQL incluye backups diarios del plan; el volumen `production_backups` vive en el propio Droplet. | F-05 | Sincronizar ese volumen con Spaces, cifrado y con retención. |
+| O-01 | Copia externa cifrada del respaldo de `comercios_rd` | P0 | N/A | Decisión y aceptación del responsable (2026-12-01): los datos de `comercios_rd` son simulados, sin valor comercial, y no requieren recuperación externa. Los respaldos locales existentes se conservan sin generar copias nuevas. | — | — |
+| O-02 | Backups automáticos fuera del Droplet | P0 | PEND | Para el lanzamiento basta con los backups diarios y la recuperación a un punto en el tiempo de Managed MySQL (fuera del Droplet, incluidos en el plan). La sincronización del volumen `production_backups` con Spaces queda como POSPONIBLE. | F-05 | En staging: confirmar backups y retención de Managed MySQL y restaurar uno en un clúster o base nueva (V-06). |
 | O-03 | Monitoreo y alertas (CPU, disco, memoria, `/up`, cola, edad del último backup) | P0 | PREP | `deploy-scripts/ops-check.sh` (cron: `/up`, contenedores, disco, backup < 26 h; syslog y webhook), probado con un `docker` simulado. Monitoring y Uptime de DigitalOcean documentados. | F-05; webhook o correo de alertas | Activarlo en staging y provocar una alerta. |
 | O-04 | Recuperación ante desastres (RPO/RTO) | P1 | PEND | La auditoría lo deja PENDIENTE. | V-06 | Ensayo integral. |
 | O-05 | Usuario master con 2FA | P0 | BLOQ | `make:master-admin` | V-02 | — |
 | O-06 | Revisión final y autorización expresa | P0 | BLOQ | — | Todos los P0 | — |
-| O-07 | Carga inicial de datos: base vacía o migración desde `comercios_rd` | P0 | PEND | `docs/cutover-proveedor.md`. Afecta a S-11. | Decisión del responsable | Decidir. |
+| O-07 | Carga inicial de datos: base vacía o migración desde `comercios_rd` | P0 | PASS | Decisión del responsable (2026-11-22, ratificada 2026-12-01): producción arranca con **base vacía** y solo la configuración inicial indispensable (migraciones y usuario master con 2FA). Cancelada toda planificación de migración de los datos simulados de `comercios_rd`. | — | Crear el usuario master con 2FA tras el primer despliegue (O-05). |
+
+## Clasificación para el lanzamiento (2026-12-01)
+
+Todas las tareas no cerradas. Ninguna reclasificación retira controles de seguridad, aislamiento multiempresa, integridad financiera ni la recuperación de datos comerciales futuros.
+
+| ID | Necesidad | Motivo |
+|---|---|---|
+| D-02 | CRÍTICA | Integra en `main` el código validado. |
+| S-05 | CRÍTICA | Cuentas separadas (app DML, migrador, backup) en Managed MySQL. |
+| F-01 | CRÍTICA | Migraciones solo con la cuenta del migrador; se verifica en V-02. |
+| F-05 | CRÍTICA | Sin recursos de DigitalOcean no hay staging ni producción. |
+| F-06 | CRÍTICA | Docker publica puertos por encima de `ufw`. |
+| F-08 | CRÍTICA | HTTPS obligatorio. |
+| F-09 | CRÍTICA | Sesiones y colas en Redis con contraseña; se verifica en V-02. |
+| P-02 | CRÍTICA | Despliegue reproducible por commit. |
+| P-04 | CRÍTICA | Respaldo antes de cada migración (protege datos comerciales futuros). |
+| V-02, V-03, V-04, V-05 | CRÍTICA | Únicas validaciones que CI no puede hacer: infraestructura real, TLS público, firewall y humo funcional. |
+| V-06 | CRÍTICA | Prueba la recuperación de datos comerciales futuros (backup y restauración en base nueva). |
+| O-02 | CRÍTICA | Cubierta con los backups de Managed MySQL; se confirma en V-06. |
+| O-05 | CRÍTICA | Único dato inicial de producción: usuario master con 2FA. |
+| O-06 | CRÍTICA | Autorización expresa del responsable. |
+| S-08 | NECESARIA | Decisión funcional sobre `branch_id` NULL entre sucursales de una misma empresa; no se demostró fuga entre empresas. |
+| S-12 | NECESARIA | Se verifica dentro de V-05 sin coste adicional. |
+| S-14 | NECESARIA | Decidir si el repositorio pasa a privado antes de abrir el servicio. |
+| F-07 | NECESARIA | Endurecimiento SSH; lo aplica `bootstrap-droplet.sh`, solo verificar. |
+| F-10, O-03 | NECESARIA | Monitoreo, alertas y cola atascada; activar `ops-check.sh` y Uptime check. |
+| F-11 | NECESARIA | Rotación de logs; verificación en staging. |
+| P-05, P-06, V-07 | NECESARIA | Rollback de código ensayado una vez en staging. |
+| F-13 | POSPONIBLE | Spaces solo hace falta al escalar a más de un nodo. |
+| O-04 | POSPONIBLE | Ensayo formal de DR; V-06 ya prueba la restauración. |
+| P-07 | POSPONIBLE | Pint masivo, por decisión del responsable. |
+| Spaces para `production_backups` | POSPONIBLE | Managed MySQL ya conserva backups fuera del Droplet. |
+| O-01, F-14, S-11 | N/A | Datos simulados, builds en CI y base vacía. |
+
+## Ruta crítica hacia producción
+
+1. **CI y fusión (en curso):** CI verde en el PR #1 y fusión en `main`. El único workflow (`ci.yml`) tiene `contents: read`, sin secretos, entornos ni webhooks, y no publica imágenes: no hay despliegue automático.
+2. **Recursos de staging (responsable):** cuenta con 2FA, VPC, Droplet, Managed MySQL 8.4, Cloud Firewall, `staging.<dominio>`, correo ACME, SMTP e IP de administración (filas 1–10 y 12 de `docs/digitalocean.md`; Spaces es opcional).
+3. **Staging:** `bootstrap-droplet.sh` → `init-do-env.sh` → cuentas MySQL como `doadmin` (S-05) → `deploy-do.sh` (P-02, P-04, F-01, F-09) → `/up` y healthchecks (V-03).
+4. **Verificación externa:** `nmap` y `curl -I` (V-05, F-06, F-08, S-12); humo funcional con usuario master 2FA (V-04, O-05).
+5. **Recuperación y rollback:** backup y restauración en base nueva y backups de Managed MySQL (V-06, O-02); rollback de código (V-07); alertas (O-03).
+6. **Producción:** mismos pasos con recursos propios y base vacía, usuario master con 2FA y autorización expresa (O-06).
+
+## Riesgos abiertos
+
+| ID | Riesgo | Prioridad | Estado | Evidencia | Bloqueo | Próxima acción |
+|---|---|---|---|---|---|---|
+| S-14 | Repositorio GitHub `diana229mk/comerciosRD` **público**: expone el código y `PRODUCTION_READINESS_AUDIT.md` con hallazgos de seguridad | P0 | PEND | `gh repo view`: `PUBLIC` (2026-11-22; sigue `PUBLIC` el 2026-12-01). | Decisión del responsable | Hacerlo privado antes de producción; el Droplet clonaría con una deploy key de solo lectura. |
 
 ## Registro
 
@@ -136,3 +187,7 @@ reales; P2 se exige antes de escalar.
 | 2026-11-22 | Commits locales A–F (`5b93600`…`c8a9d6c`), sin push | 43 archivos; árbol limpio salvo `compose.data02-validation.yaml` |
 | 2026-11-22 | Push de la rama y PR #1 hacia `main`; corrección de CI (`c3c8912`) | CI 4/4 PASS (run `45037433737`); sin fusionar |
 | 2026-11-22 | HTTP-01 corregido en Nginx (`3b87eb2`) y `nginx -t` en CI | CI 4/4 PASS (run `45037978747`) |
+| 2026-11-22 | P-08: Feature e Integration en CI (`compose.ci.yaml`) | CI run `45039863715` 5/5 PASS: 485 pruebas + TLS 16/123 |
+| 2026-11-22 | Decisión O-07: base vacía; S-11 no aplica | — |
+| 2026-12-01 | Revalidación V-01 sin reconstruir: árbol actual frente al manifiesto de la imagen `20261122` (`04724f14`) | Solo difieren `.gitignore`, este checklist, `compose.ci.yaml` y `deploy/nginx/default.conf`; ningún archivo PHP ni de pruebas. Contexto de build sin archivos sensibles. CI `45039863715` sobre `a9d6694`: Unit 127/264, Feature 295/1389 (2 omitidas), CxC 16/450, colas 41/1005, restauración 6/47, TLS 16/123. Reconstrucción local no ejecutada: requiere sudo interactivo y hay 2,7 GB libres (mínimo 3 GB). `comercios_rd` no tocado. |
+| 2026-12-01 | Nueva estrategia del responsable: O-01 N/A (datos simulados), base vacía ratificada, sin builds locales (F-14 N/A), Pint pospuesto, pruebas en CI, clasificación de tareas y ruta crítica | Respaldos, volúmenes e imágenes locales conservados; `comercios_rd` no tocado |

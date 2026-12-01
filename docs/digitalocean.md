@@ -149,7 +149,7 @@ Lista exacta de lo que debe existir antes de V-02. Crea primero **staging**; pro
 | 8 | Correo ACME | Un buzón real | El mismo | Avisos de Let's Encrypt (`ACME_EMAIL`). |
 | 9 | SMTP | Proveedor con dominio verificado (SPF y DKIM) | El mismo o uno propio | Host, puerto 587, usuario y contraseña; remitente `MAIL_FROM_ADDRESS`. |
 | 10 | IP de administración | Tu IP fija o rango | La misma | Para el firewall del puerto 22. |
-| 11 | Destino de backups fuera del Droplet | Spaces privado (staging) | Spaces privado y distinto | Sin acceso público; claves con permiso solo sobre ese bucket. |
+| 11 | Destino de backups fuera del Droplet | Opcional | Posponible: al lanzar bastan los backups diarios y la recuperación a un punto en el tiempo de Managed MySQL | Si se crea: Spaces privado, sin acceso público y con claves limitadas a ese bucket. |
 | 12 | Uptime check y alertas | `https://staging.<dominio>/up` | `https://<dominio>/up` | Alertas por correo; CPU > 80 %, memoria > 85 %, disco > 80 %. |
 
 Lo que necesito de ti para continuar (nunca contraseñas por chat): región elegida, nombre del dominio y subdominio de staging, IP de administración, correo ACME y proveedor SMTP. Las contraseñas de MySQL, Redis y `APP_KEY` las genera `init-do-env.sh` dentro del Droplet.
