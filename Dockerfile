@@ -7,7 +7,9 @@ ARG NGINX_IMAGE=nginx:1.28-alpine
 
 FROM ${PHP_IMAGE} AS php-base
 
+# Security fixes from Debian may land before the upstream PHP image is rebuilt.
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
         libcurl4 \
         libfreetype6 \
