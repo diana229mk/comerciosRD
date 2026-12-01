@@ -66,6 +66,19 @@ bash /opt/comerciosrd/deploy-scripts/init-do-env.sh
 
 Edita `APP_URL`, `APP_DOMAIN`, `ACME_EMAIL` y `DB_HOST` en `production.env`. Copia la CA a `/etc/comerciosrd/mysql-ca.pem`.
 
+### Imágenes desde CI (sin compilar en el Droplet)
+
+Cada push a `main` que aprueba CI dispara `.github/workflows/release-images.yml`. Ese workflow construye `app` y `web`, pasa `nginx -t` y Trivy a las dos imágenes y publica `ghcr.io/diana229mk/comercios-rd-{php,nginx}:<sha12>` con la etiqueta `org.opencontainers.image.revision=<sha completo>`. No publica `latest` ni repite una etiqueta existente. **Publicar no despliega**: el workflow no tiene acceso a servidores ni a secretos.
+
+1. Tras la primera publicación, confirma en GitHub → *Packages* que los dos paquetes son **privados**.
+2. Crea un token clásico con un único permiso, `read:packages`, y caducidad. En el Droplet:
+   `docker login ghcr.io -u diana229mk` (pega el token en el prompt; no lo pases como argumento).
+3. `COMERCIOS_IMAGE_REGISTRY=ghcr.io/diana229mk` en `production.env` (valor por defecto del ejemplo).
+
+`deploy-do.sh` descarga las dos imágenes del commit que tiene el checkout (`git checkout <sha>`), comprueba que su revisión coincide con `git rev-parse HEAD` y las retaguea con el nombre local. Si no existen o no coinciden, aborta antes de tocar Redis, backups o migraciones. `rollback-do.sh` sigue usando los tags locales. Con `COMERCIOS_IMAGE_REGISTRY` vacío vuelve al modo anterior (compilar en el Droplet).
+
+Si el repositorio pasa a privado, el `git clone` del Droplet necesita una *deploy key* de solo lectura.
+
 ### Cuentas MySQL
 
 | Cuenta | Privilegios sobre la base | Uso |
