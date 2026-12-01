@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Enums\InventoryBehavior;
 use App\Traits\BelongsToBusiness;
+use App\Traits\ScopedByBranch;
+use App\Traits\TracksBranch;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -22,7 +24,19 @@ class Product extends Model
     use BelongsToBusiness;
     use HasFactory;
     use HasUuids;
+    use ScopedByBranch;
     use SoftDeletes;
+    use TracksBranch;
+
+    /**
+     * S-08 (transitorio hasta la existencia por sucursal, PR-B): un producto
+     * sin sucursal es catálogo común visible en todas las sucursales; uno con
+     * sucursal es local y su `stock` es la existencia de ese local.
+     */
+    public function branchlessRecordsAreShared(): bool
+    {
+        return true;
+    }
 
     protected $fillable = [
         // business_id: lo inyecta el trait (NO fillable — anti mass-assignment)

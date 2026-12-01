@@ -103,10 +103,11 @@ abstract class TenantPolicy
                 : null)
             : $record->getAttribute('branch_id');
 
-        if ($recordBranchId !== null
-            && $recordBranchId !== ''
-            && (string) $recordBranchId === (string) $snapshot->effectiveBranchId()
-        ) {
+        if ($recordBranchId === null || $recordBranchId === '') {
+            return \App\Scopes\BranchScope::sharesBranchlessRecords($record) ? null : Response::denyAsNotFound();
+        }
+
+        if ((string) $recordBranchId === (string) $snapshot->effectiveBranchId()) {
             return null;
         }
 

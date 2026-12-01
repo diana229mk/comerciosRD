@@ -4,6 +4,7 @@ namespace App\Traits;
 
 use App\Models\Branch;
 use App\Models\Business;
+use App\Scopes\BranchScope;
 use App\Services\AuthContextResolver;
 use App\Services\BranchAccessContext;
 use App\Services\BranchAccessSnapshot;
@@ -24,7 +25,7 @@ use Illuminate\Support\Facades\Auth;
  *  4) Si el negocio tiene una sola sucursal activa, esa; si no tiene
  *     ninguna, se crea la "Principal" (toda empresa tiene una).
  *  5) Varias sucursales y ninguna elegida → error: no se crean operaciones
- *     sin sucursal.
+ *     sin sucursal. Excepción: el catálogo común (Product) queda sin sucursal.
  *
  * El perfil de solo lectura (contable consolidado) no puede crear operaciones.
  * branch_id es inmutable al editar.
@@ -52,8 +53,14 @@ trait TracksBranch
             }
 
             $branchId = static::resolveCurrentBranchId($model)
-                ?? $snapshot?->effectiveBranchId()
-                ?? static::resolveSoleBranchId($model);
+                ?? $snapshot?->effectiveBranchId();
+
+            // Catálogo común: sin sucursal elegida, el producto es de todas.
+            if ($branchId === null && BranchScope::sharesBranchlessRecords($model)) {
+                return;
+            }
+
+            $branchId ??= static::resolveSoleBranchId($model);
 
             if ($branchId === null) {
                 throw new \DomainException('Selecciona una sucursal antes de registrar esta operación.');
