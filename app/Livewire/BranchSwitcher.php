@@ -41,8 +41,17 @@ class BranchSwitcher extends Component
             return;
         }
 
+        // S-08: el personal de sucursal no puede cambiar ni salir de su local.
+        $user = Auth::user();
+        if ($user && ! $this->canChooseDashboardScope($user, $tenant)) {
+            $this->branchId = session(AuthContextResolver::SESSION_BRANCH_ID);
+
+            return;
+        }
+
         if ($value === '' || $value === null) {
             session()->forget(AuthContextResolver::SESSION_BRANCH_ID);
+            app(\App\Services\BranchAccessContext::class)->forget((string) $tenant->getKey());
             $this->redirect($this->safeRedirectUrl($tenant), navigate: false);
 
             return;
@@ -59,21 +68,6 @@ class BranchSwitcher extends Component
             $this->branchId = session(AuthContextResolver::SESSION_BRANCH_ID);
 
             return;
-        }
-
-        // Encargado/cajero de un local no puede saltar a otro.
-        $user = Auth::user();
-        if ($user && ! $this->canChooseDashboardScope($user, $tenant)) {
-            $pivotBranchId = $user->businesses()
-                ->where('businesses.id', $tenant->getKey())
-                ->first()
-                ?->pivot?->branch_id;
-
-            if ($pivotBranchId && (string) $pivotBranchId !== (string) $value) {
-                $this->branchId = (string) $pivotBranchId;
-
-                return;
-            }
         }
 
         session()->put(AuthContextResolver::SESSION_BRANCH_ID, (string) $branch->getKey());
@@ -161,15 +155,10 @@ class BranchSwitcher extends Component
             ->first()
             ?->pivot;
 
-        if ($pivot && filled($pivot->branch_id)) {
-            return false;
-        }
-
-        $role = $pivot?->role;
-        if ($role === 'manager') {
-            $role = 'supervisor';
-        }
-
-        return in_array($role, ['owner', 'admin', 'supervisor'], true);
+        return \App\Services\BranchAccessContext::canConsolidate(
+            false,
+            $pivot?->role,
+            filled($pivot?->branch_id) ? (string) $pivot->branch_id : null,
+        );
     }
 }

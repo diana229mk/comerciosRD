@@ -11,9 +11,19 @@ use Illuminate\Database\Eloquent\Model;
  */
 class PayablePolicy extends TenantPolicy
 {
+    protected bool $operational = true;
+
     public function delete(User $user, Model $record): Response|bool
     {
         $this->denyIfForeignTenant($record);
+
+        if ($denied = $this->denyIfReadOnly($user, (string) $record->business_id)) {
+            return $denied;
+        }
+
+        if ($denied = $this->denyIfForeignBranch($user, $record)) {
+            return $denied;
+        }
 
         $role = $user->businesses()
             ->where('businesses.id', $record->business_id)

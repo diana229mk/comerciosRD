@@ -10,6 +10,8 @@ use App\Support\BusinessRole;
  */
 class SalePolicy extends TenantPolicy
 {
+    protected bool $operational = true;
+
     protected string $resource = 'sales';
 
     public function update(User $user, $record): bool

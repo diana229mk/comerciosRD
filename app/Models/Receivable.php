@@ -191,6 +191,8 @@ class Receivable extends Model
 
     protected static function booted(): void
     {
+        static::addGlobalScope(new \App\Scopes\ReceivableBranchScope);
+
         static::creating(function (Receivable $receivable): void {
             if (empty($receivable->created_by) && auth()->check()) {
                 $receivable->created_by = auth()->id();

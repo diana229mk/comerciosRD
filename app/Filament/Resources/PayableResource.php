@@ -477,7 +477,9 @@ class PayableResource extends Resource
             return false;
         }
 
-        return auth()->user()?->canPerform('view_payables') ?? false;
+        // S-08: las CxP son de alcance empresa; solo quien ve el consolidado.
+        return (auth()->user()?->canPerform('view_payables') ?? false)
+            && \App\Services\BranchAccessContext::currentUserCanSeeCompanyWide();
     }
 
     public static function canCreate(): bool
@@ -486,7 +488,8 @@ class PayableResource extends Resource
             return false;
         }
 
-        return auth()->user()?->hasRoleInBusiness(['owner', 'admin', 'supervisor']) ?? false;
+        return (auth()->user()?->hasRoleInBusiness(['owner', 'admin', 'supervisor']) ?? false)
+            && \App\Services\BranchAccessContext::currentUserCanSeeCompanyWide();
     }
 
     public static function canEdit($record): bool
@@ -495,7 +498,8 @@ class PayableResource extends Resource
             return false;
         }
 
-        return auth()->user()?->hasRoleInBusiness(['owner', 'admin', 'supervisor']) ?? false;
+        return (auth()->user()?->hasRoleInBusiness(['owner', 'admin', 'supervisor']) ?? false)
+            && \App\Services\BranchAccessContext::currentUserCanSeeCompanyWide();
     }
 
     public static function canDelete($record): bool

@@ -27,8 +27,37 @@ use Illuminate\Auth\Access\AuthorizationException;
  */
 class BranchAccessContext
 {
-    /** Roles con visión completa del negocio (bypass del filtro por sucursal). */
-    private const ADMIN_ROLES = ['owner', 'admin', 'supervisor', 'manager'];
+    /**
+     * S-08: roles que pueden ver el consolidado si no tienen sucursal asignada.
+     * Supervisor/encargado quedan atados a su sucursal.
+     */
+    private const CONSOLIDATED_ROLES = ['owner', 'admin'];
+
+    /** S-08: consolidado de solo lectura, con o sin sucursal asignada. */
+    private const READ_ONLY_CONSOLIDATED_ROLES = ['accountant'];
+
+    /**
+     * ¿Puede ver el consolidado y elegir sucursal en el selector?
+     * Fuente única para BranchAccessContext, AuthContextResolver y BranchSwitcher.
+     */
+    public static function canConsolidate(bool $isOwnerOrMaster, ?string $role, ?string $assignedBranchId): bool
+    {
+        if ($isOwnerOrMaster) {
+            return true;
+        }
+
+        if (in_array($role, self::READ_ONLY_CONSOLIDATED_ROLES, true)) {
+            return true;
+        }
+
+        return in_array($role, self::CONSOLIDATED_ROLES, true)
+            && ($assignedBranchId === null || $assignedBranchId === '');
+    }
+
+    public static function isReadOnlyRole(?string $role): bool
+    {
+        return in_array($role, self::READ_ONLY_CONSOLIDATED_ROLES, true);
+    }
 
     /**
      * Cache por clave "userId:businessId".
@@ -51,6 +80,47 @@ class BranchAccessContext
         $this->cache[$key] = $this->build($user, $businessId);
 
         return $this->cache[$key];
+    }
+
+    /**
+     * Snapshot del usuario autenticado en el negocio de la sesión, o null si
+     * no hay usuario o negocio resuelto (jobs, CLI).
+     */
+    public function current(): ?BranchAccessSnapshot
+    {
+        $user = auth()->user();
+        if (! $user instanceof User) {
+            return null;
+        }
+
+        $businessId = session(AuthContextResolver::SESSION_BUSINESS_ID)
+            ?: (app()->bound('currentBusinessId') ? app('currentBusinessId') : null)
+            ?: $user->current_business_id;
+
+        return $businessId ? $this->resolveFor($user, (string) $businessId) : null;
+    }
+
+    /**
+     * S-08: datos de alcance empresa (p. ej. cuentas por pagar) solo para
+     * quien puede ver el consolidado.
+     */
+    public static function currentUserCanSeeCompanyWide(): bool
+    {
+        try {
+            return app(self::class)->current()?->canSwitchBranches ?? false;
+        } catch (AuthorizationException) {
+            return false;
+        }
+    }
+
+    /** S-08: el contable consolidado no crea ni modifica operaciones. */
+    public static function currentUserIsReadOnly(): bool
+    {
+        try {
+            return app(self::class)->current()?->readOnly ?? false;
+        } catch (AuthorizationException) {
+            return true;
+        }
     }
 
     /**
@@ -88,7 +158,6 @@ class BranchAccessContext
             throw new AuthorizationException('No se pudo verificar el negocio solicitado.');
         }
 
-        $featureEnabled = $business->hasFeature('strict_branch_scope');
 
         $isOwner = (string) ($business->owner_id ?? '') === (string) $user->getKey();
         $isMasterAdmin = (bool) $user->is_master_admin;
@@ -113,11 +182,13 @@ class BranchAccessContext
             }
         }
 
-        $isAdmin = $isOwner || $isMasterAdmin || in_array($role, self::ADMIN_ROLES, true);
+        $isAdmin = $isOwner || $isMasterAdmin || in_array($role, self::CONSOLIDATED_ROLES, true);
         $assignedBranch = $branchId !== null && $branchId !== '' ? (string) $branchId : null;
-        $canSwitch = $isOwner || $isMasterAdmin || ($isAdmin && $assignedBranch === null);
+        $canSwitch = self::canConsolidate($isOwner || $isMasterAdmin, $role, $assignedBranch);
+        $readOnly = ! $isOwner && ! $isMasterAdmin && self::isReadOnlyRole($role);
 
-        if ($featureEnabled && ! $isAdmin && $assignedBranch === null) {
+        // S-08: aislamiento siempre activo; sin sucursal asignada no se opera.
+        if (! $canSwitch && $assignedBranch === null) {
             throw new AuthorizationException('El usuario no tiene una sucursal asignada.');
         }
 
@@ -145,12 +216,13 @@ class BranchAccessContext
 
         return new BranchAccessSnapshot(
             businessId: $businessId,
-            featureEnabled: $featureEnabled,
+            featureEnabled: true,
             isAdmin: $isAdmin,
             role: $isOwner ? 'owner' : ($isMasterAdmin ? 'master_admin' : $role),
             branchId: $assignedBranch,
             viewBranchId: $viewBranchId,
             canSwitchBranches: $canSwitch,
+            readOnly: $readOnly,
         );
     }
 }

@@ -38,7 +38,7 @@ class BusinessFeature extends Command
      */
     public const KNOWN_FEATURES = [
         'strict_branch_stock' => 'S3a+ · POS descuenta FEFO sólo de lotes de la sucursal + fondo común (NULL).',
-        'strict_branch_scope' => 'S4a+S4c · Aísla lecturas y escrituras por sucursal para roles no-admin (cajero, vendedor, inventario, contable).',
+        'strict_branch_scope' => 'Sin efecto desde S-08: el aislamiento por sucursal está siempre activo.',
     ];
 
     public function handle(): int

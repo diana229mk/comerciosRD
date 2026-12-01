@@ -2,8 +2,7 @@
 
 namespace App\Policies;
 
-use App\Models\StockCount;
-use App\Models\StockCountItem;
+use App\Models\Receivable;
 use App\Models\User;
 use App\Traits\ScopedByBranch;
 use Illuminate\Auth\Access\HandlesAuthorization;
@@ -14,8 +13,30 @@ abstract class TenantPolicy
 {
     use HandlesAuthorization;
 
-    /** Roles con visión completa del negocio (bypass del branch guard). */
-    protected const ADMIN_ROLES = ['owner', 'admin', 'supervisor', 'manager'];
+    /**
+     * S-08: políticas de operaciones y movimientos financieros. El perfil de
+     * solo lectura (contable consolidado) no puede crearlos ni modificarlos.
+     */
+    protected bool $operational = false;
+
+    protected function denyIfReadOnly(User $user, ?string $businessId = null): ?Response
+    {
+        if (! $this->operational) {
+            return null;
+        }
+
+        $context = app(\App\Services\BranchAccessContext::class);
+
+        try {
+            $snapshot = $businessId
+                ? $context->resolveFor($user, $businessId)
+                : $context->current();
+        } catch (\Illuminate\Auth\Access\AuthorizationException) {
+            return Response::denyAsNotFound();
+        }
+
+        return $snapshot?->readOnly ? Response::deny('Tu perfil es de solo lectura.') : null;
+    }
 
     /**
      * Verifica que el registro pertenezca al negocio actual.
@@ -40,27 +61,23 @@ abstract class TenantPolicy
     }
 
     /**
-     * FASE S4c — Guarda de sucursal en escrituras.
+     * S-08 — Guarda de sucursal en escrituras (update/delete/cancel/…).
      *
-     * Devuelve `Response::denyAsNotFound()` (para no filtrar existencia) si:
-     *   - El modelo participa del scope de sucursal (usa ScopedByBranch).
-     *   - El negocio tiene la feature `strict_branch_scope`.
-     *   - El usuario NO es owner/admin/supervisor/manager.
-     *   - El usuario tiene una sucursal asignada en el pivot.
-     *   - El record tiene branch_id no-nulo distinto al del usuario.
+     * Aplica a modelos con ScopedByBranch y a cuentas por cobrar (sucursal de
+     * su venta). Devuelve:
+     *   - deny si el perfil es de solo lectura (contable consolidado);
+     *   - denyAsNotFound (no filtra existencia) si el contexto está
+     *     restringido a una sucursal y el registro es de otra o no tiene
+     *     sucursal (los NULL solo existen en el consolidado);
+     *   - null si el guard no aplica.
      *
-     * Devuelve `null` si el guard NO aplica (comportamiento actual).
-     *
-     * NO se aplica a `view()` — las lecturas ya las limita el global scope
-     * BranchScope (S4a). Este guard es para prevenir update/delete/cancel/etc.
-     * de un cajero sobre un registro de otra sucursal si logró obtener el ID.
-     *
-     * FASE H1: consulta el snapshot cacheado en BranchAccessContext, evitando
-     * queries repetidas a `businesses` y `user_business` en cada policy check.
+     * NO se aplica a `view()`: las lecturas las limita el global scope.
+     * Usa el snapshot cacheado de BranchAccessContext.
      */
     protected function denyIfForeignBranch(User $user, Model $record): ?Response
     {
-        if (! in_array(ScopedByBranch::class, class_uses_recursive($record), true)) {
+        $isReceivable = $record instanceof Receivable;
+        if (! $isReceivable && ! in_array(ScopedByBranch::class, class_uses_recursive($record), true)) {
             return null;
         }
 
@@ -72,21 +89,24 @@ abstract class TenantPolicy
         $snapshot = app(\App\Services\BranchAccessContext::class)
             ->resolveFor($user, (string) $businessId);
 
+        if ($snapshot->readOnly) {
+            return Response::deny('Tu perfil es de solo lectura.');
+        }
+
         if (! $snapshot->shouldRestrictReads()) {
             return null;
         }
 
-        $recordBranchId = $record->getAttribute('branch_id');
-        if ($recordBranchId === null || $recordBranchId === '') {
-            if ($record instanceof StockCount || $record instanceof StockCountItem) {
-                return Response::denyAsNotFound();
-            }
+        $recordBranchId = $isReceivable
+            ? ($record->getAttribute('sale_id')
+                ? \Illuminate\Support\Facades\DB::table('sales')->where('id', $record->getAttribute('sale_id'))->value('branch_id')
+                : null)
+            : $record->getAttribute('branch_id');
 
-            // Otros registros históricos sin sucursal permanecen compartidos.
-            return null;
-        }
-
-        if ((string) $recordBranchId === (string) $snapshot->branchId) {
+        if ($recordBranchId !== null
+            && $recordBranchId !== ''
+            && (string) $recordBranchId === (string) $snapshot->effectiveBranchId()
+        ) {
             return null;
         }
 
@@ -111,12 +131,17 @@ abstract class TenantPolicy
 
     public function create(User $user): bool
     {
-        return true; // El trait inyecta business_id automáticamente
+        // El trait inyecta business_id automáticamente.
+        return $this->denyIfReadOnly($user) === null;
     }
 
     public function update(User $user, Model $record): Response|bool
     {
         $this->denyIfForeignTenant($record);
+
+        if ($denied = $this->denyIfReadOnly($user, (string) $record->getAttribute('business_id'))) {
+            return $denied;
+        }
 
         if ($denied = $this->denyIfForeignBranch($user, $record)) {
             return $denied;
@@ -131,6 +156,10 @@ abstract class TenantPolicy
     {
         $this->denyIfForeignTenant($record);
 
+        if ($denied = $this->denyIfReadOnly($user, (string) $record->getAttribute('business_id'))) {
+            return $denied;
+        }
+
         if ($denied = $this->denyIfForeignBranch($user, $record)) {
             return $denied;
         }
@@ -144,6 +173,10 @@ abstract class TenantPolicy
     {
         $this->denyIfForeignTenant($record);
 
+        if ($denied = $this->denyIfReadOnly($user, (string) $record->getAttribute('business_id'))) {
+            return $denied;
+        }
+
         if ($denied = $this->denyIfForeignBranch($user, $record)) {
             return $denied;
         }
@@ -156,6 +189,10 @@ abstract class TenantPolicy
     public function forceDelete(User $user, Model $record): Response|bool
     {
         $this->denyIfForeignTenant($record);
+
+        if ($denied = $this->denyIfReadOnly($user, (string) $record->getAttribute('business_id'))) {
+            return $denied;
+        }
 
         if ($denied = $this->denyIfForeignBranch($user, $record)) {
             return $denied;

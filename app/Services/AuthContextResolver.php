@@ -220,8 +220,8 @@ class AuthContextResolver
      *
      * Orden:
      *  1) Si SESSION_BRANCH_ID actual apunta a una sucursal VÁLIDA de $tenant
-     *     y el user tiene permiso para cambiar de sucursal (owner o rol
-     *     admin/supervisor/manager) → mantener (respeta el switcher S4b).
+     *     y el user tiene permiso para cambiar de sucursal (ver
+     *     userCanSwitchBranch) → mantener (respeta el switcher S4b).
      *  2) Si el user tiene branch_id en el pivot user_business → usar ese.
      *  3) Si el negocio tiene mainBranch activa → autoseleccionar.
      *  4) null (fallback seguro).
@@ -266,8 +266,8 @@ class AuthContextResolver
 
     /**
      * ¿El usuario tiene permiso para cambiar la sucursal activa vía switcher?
-     * Sólo owner + roles administrativos. Cajeros/vendedores/inventario
-     * quedan atados al branch de su pivot.
+     * S-08: owner, admin sin sucursal asignada y contable. El resto del
+     * personal (incluido supervisor/encargado) queda atado a su sucursal.
      */
     protected function userCanSwitchBranch(User $user, Business $tenant): bool
     {
@@ -280,17 +280,11 @@ class AuthContextResolver
             ->first()
             ?->pivot;
 
-        if ($pivot && filled($pivot->branch_id)) {
-            return false;
-        }
-
-        $role = $pivot?->role;
-
-        if ($role === 'manager') {
-            $role = 'supervisor';
-        }
-
-        return in_array($role, ['owner', 'admin', 'supervisor'], true);
+        return BranchAccessContext::canConsolidate(
+            false,
+            $pivot?->role,
+            filled($pivot?->branch_id) ? (string) $pivot->branch_id : null,
+        );
     }
 
     /**
