@@ -32,7 +32,11 @@ class VariantsRelationManager extends RelationManager
                 ->keyLabel('Atributo')->valueLabel('Valor'),
             Forms\Components\TextInput::make('price')->numeric()->required(),
             Forms\Components\TextInput::make('cost')->numeric(),
-            Forms\Components\TextInput::make('stock')->numeric()->default(0),
+            // S-08: existencia inicial en la sucursal activa; después solo con movimientos.
+            Forms\Components\TextInput::make('stock')->label('Stock inicial (sucursal actual)')
+                ->numeric()->minValue(0)->default(0)
+                ->disabledOn('edit')
+                ->dehydrated(fn (string $operation): bool => $operation === 'create'),
             Forms\Components\Toggle::make('is_active')->default(true),
         ])->columns(2);
     }
@@ -43,7 +47,8 @@ class VariantsRelationManager extends RelationManager
             Tables\Columns\TextColumn::make('sku')->searchable(),
             Tables\Columns\TextColumn::make('barcode'),
             Tables\Columns\TextColumn::make('price')->money('DOP'),
-            Tables\Columns\TextColumn::make('stock')->numeric(3),
+            Tables\Columns\TextColumn::make('stock')->numeric(3)
+                ->getStateUsing(fn ($record): float => $this->getOwnerRecord()->stockInBranch(null, (string) $record->id)),
             Tables\Columns\IconColumn::make('is_active')->boolean(),
         ])->headerActions([Tables\Actions\CreateAction::make()])
         ->actions([Tables\Actions\EditAction::make(), Tables\Actions\DeleteAction::make()]);

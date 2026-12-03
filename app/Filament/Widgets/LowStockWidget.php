@@ -17,7 +17,8 @@ class LowStockWidget extends BaseWidget
 
     public static function canView(): bool
     {
-        if (! \App\Support\DashboardAccess::allowed()) {
+        // S-08: existencia consolidada; solo perfiles y vista consolidados.
+        if (! \App\Support\DashboardAccess::allowed() || ! \App\Support\ConsolidatedStockAccess::allowed()) {
             return false;
         }
 

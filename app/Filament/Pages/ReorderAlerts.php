@@ -57,8 +57,10 @@ class ReorderAlerts extends Page implements HasForms
         $user = auth()->user();
         $role = $user?->getRoleInCurrentBusiness();
 
+        // S-08: usa la existencia consolidada; solo en la vista consolidada.
         return in_array('inventory_movements', $modules, true)
-            && in_array($role, ['owner', 'admin', 'supervisor'], true);
+            && in_array($role, ['owner', 'admin', 'supervisor'], true)
+            && \App\Support\ConsolidatedStockAccess::allowed($tenant);
     }
 
     public static function canAccess(): bool

@@ -30,6 +30,10 @@ trait InteractsWithTenantDashboard
             return false;
         }
 
+        if (static::requiresConsolidatedStock() && ! \App\Support\ConsolidatedStockAccess::allowed()) {
+            return false;
+        }
+
         $tenant = Filament::getTenant();
 
         if (! $tenant instanceof Business) {
@@ -59,6 +63,11 @@ trait InteractsWithTenantDashboard
      *
      * @return list<string>
      */
+    protected static function requiresConsolidatedStock(): bool
+    {
+        return false;
+    }
+
     protected static function requiredModules(): array
     {
         return [];

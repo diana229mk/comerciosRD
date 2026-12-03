@@ -222,7 +222,8 @@ class BatchesRelationManager extends RelationManager
                         return $data;
                     })
                     ->after(function (ProductBatch $record) {
-                        $this->syncProductStockFromBatches($record->product);
+                        app(\App\Services\InventoryService::class)
+                            ->recordBatchAdjustment($record, (float) $record->quantity, 'Lote registrado');
 
                         Notification::make()
                             ->title('Lote registrado')
@@ -233,8 +234,16 @@ class BatchesRelationManager extends RelationManager
             ])
             ->actions([
                 Tables\Actions\EditAction::make()
-                    ->after(function (ProductBatch $record) {
-                        $this->syncProductStockFromBatches($record->product);
+                    ->using(function (ProductBatch $record, array $data): ProductBatch {
+                        return \Illuminate\Support\Facades\DB::transaction(function () use ($record, $data): ProductBatch {
+                            $before = (float) $record->quantity;
+                            $record->update($data);
+
+                            app(\App\Services\InventoryService::class)
+                                ->recordBatchAdjustment($record, (float) $record->quantity - $before, 'Lote editado');
+
+                            return $record;
+                        });
                     }),
                 Tables\Actions\Action::make('toggle_block')
                     ->label(fn (ProductBatch $r) => $r->is_blocked ? 'Desbloquear' : 'Bloquear')
@@ -246,22 +255,18 @@ class BatchesRelationManager extends RelationManager
                         $record->save();
                     }),
                 Tables\Actions\DeleteAction::make()
-                    ->after(function (ProductBatch $record) {
-                        $this->syncProductStockFromBatches($record->product);
+                    ->using(function (ProductBatch $record): bool {
+                        return \Illuminate\Support\Facades\DB::transaction(function () use ($record): bool {
+                            app(\App\Services\InventoryService::class)
+                                ->recordBatchAdjustment($record, -(float) $record->quantity, 'Lote eliminado');
+
+                            return (bool) $record->delete();
+                        });
                     }),
             ])
             ->defaultSort('expires_at')
             ->emptyStateHeading('Sin lotes registrados')
             ->emptyStateDescription('Registra cada compra como un lote con su fecha de vencimiento para vender por FEFO.')
             ->emptyStateIcon('heroicon-o-archive-box');
-    }
-
-    /**
-     * Recalcula el stock del producto como la suma de cantidades de sus lotes activos.
-     */
-    protected function syncProductStockFromBatches(Product $product): void
-    {
-        $total = (float) $product->batches()->sum('quantity');
-        $product->forceFill(['stock' => max(0, round($total, 3))])->saveQuietly();
     }
 }

@@ -37,7 +37,7 @@ class BusinessFeature extends Command
      * @var array<string, string>
      */
     public const KNOWN_FEATURES = [
-        'strict_branch_stock' => 'S3a+ · POS descuenta FEFO sólo de lotes de la sucursal + fondo común (NULL).',
+        'strict_branch_stock' => 'Obsoleto desde S-08 PR-B: la existencia y los lotes siempre son por sucursal.',
         'strict_branch_scope' => 'Sin efecto desde S-08: el aislamiento por sucursal está siempre activo.',
     ];
 

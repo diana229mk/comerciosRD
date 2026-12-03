@@ -79,7 +79,7 @@ class ProductSearchService implements ProductSearch
             'sku'         => $p->sku,
             'barcode'     => $p->barcode,
             'price'       => (float) $p->price,
-            'stock'       => (float) $p->stock,
+            'stock'       => $p->sellableStockHere(),
             'track_stock' => (bool) $p->track_stock,
             'matched'     => $this->matchedField($p, $term),
         ])->values();
@@ -121,7 +121,7 @@ class ProductSearchService implements ProductSearch
                 'variant_id' => (string) $variant->id,
                 'name'       => $variant->product?->name ?? '',
                 'price'      => (float) $variant->price,
-                'stock'      => (float) $variant->stock,
+                'stock'      => $variant->product?->sellableStockHere((string) $variant->id) ?? (float) $variant->stock,
                 'barcode'    => $variant->barcode,
                 'sku'        => $variant->sku,
             ];
@@ -151,7 +151,7 @@ class ProductSearchService implements ProductSearch
             'variant_id' => null,
             'name'       => $product->name,
             'price'      => (float) $product->price,
-            'stock'      => (float) $product->stock,
+            'stock'      => $product->sellableStockHere(),
             'barcode'    => $product->barcode,
             'sku'        => $product->sku,
         ];

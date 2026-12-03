@@ -1,9 +1,9 @@
 # S-08 — Aislamiento entre sucursales: análisis y propuesta
 
-Estado: **propuesta autorizada (2026-12-01); implementación dividida en dos PR**:
+Estado: **propuesta autorizada (2026-12-01); implementación dividida en dos PR** (actualizado 2026-12-03):
 
-- **PR-A** (PR #3, rama `feat/s08-branch-isolation`, borrador, sin fusionar): visibilidad, roles, creación fallo-cerrado y CxC (P1–P3, P6 parcial, P7, P8). Detalle en «Estado de la implementación».
-- **PR-B** (pendiente de aprobar el diseño): existencias por sucursal, catálogo compartido y transferencias (P4, P5, resto de P6). Toca la lógica de inventario y venta, por lo que se presenta antes de codificar («Diseño propuesto para PR-B»).
+- **PR-A** (PR #3, **fusionado** en `main`, `9818d5f`): visibilidad, roles, creación fallo-cerrado y CxC (P1–P3, P6 parcial, P7, P8). Detalle en «Estado de la implementación».
+- **PR-B** (PR #4, rama `feat/s08-branch-stock`, borrador, **sin fusionar**): existencias por sucursal, catálogo compartido y transferencias (P4, P5, resto de P6). Diseño aprobado por el responsable (2026-12-03): bloquear la venta sin existencia local. Detalle en «Estado de la implementación (PR-B)».
 
 ## Reglas de negocio (responsable, 2026-12-01)
 
@@ -64,7 +64,7 @@ Esfuerzo estimado: de 2 a 3 días de desarrollo, más CI. Se hace en una rama co
 
 Sin migraciones ni cambios de esquema. Sin cambios en cálculos de totales, ITBIS, crédito ni contabilidad.
 
-## Diseño propuesto para PR-B (requiere aprobación)
+## Diseño de PR-B (aprobado 2026-12-03)
 
 Hoy la existencia es una columna global: `products.stock` y `product_variants.stock`. Solo los lotes (`product_batches.branch_id`) son por sucursal. 15 servicios leen `stock` (venta, cotización, POS, compras, conteos, alertas, reposición y analítica). El modelo actual aproxima la existencia por sucursal con «productos locales» (`products.branch_id`), lo que contradice el catálogo compartido.
 
@@ -78,4 +78,32 @@ Hoy la existencia es una columna global: `products.stock` y `product_variants.st
 | B6 | Conteos, alertas de mínimo, reposición y analítica (rotación, pronóstico, liquidación) por sucursal; el consolidado suma. | Corrige la agregación entre sucursales que hoy ve el supervisor |
 | B7 | Pruebas en CI: venta en A1 no descuenta A2; venta sin stock local bloqueada; transferencia conserva el total; concurrencia en la misma fila; consolidado = suma. | Evita regresiones |
 
-Riesgo: alto (lógica de inventario y venta). Esfuerzo: 3 a 5 días más CI. Mientras PR-B no se apruebe, un producto con `branch_id` sigue siendo «local» de su sucursal, y uno NULL es compartido con existencia común.
+Riesgo: alto (lógica de inventario y venta). Mientras el PR #4 no se fusione, `main` mantiene el modelo anterior: un producto con `branch_id` es «local» de su sucursal y uno NULL es compartido con existencia común.
+
+## Estado de la implementación (PR-B, PR #4)
+
+| Diseño | Implementación | Estado |
+|---|---|---|
+| B1 | Migración `2026_12_03_100000_create_branch_stocks_and_branch_transfers.php`: `branch_stocks` (único por sucursal, producto y variante), `stock_transfers.from_branch_id`/`to_branch_id`, `stock_transfer_items.variant_id`. Aditiva, sin backfill (producción arranca vacía). | Hecho |
+| B2 | `BranchStockLedger` es el único escritor de `branch_stocks`; lo invoca el evento `creating` de `InventoryMovement` (bloqueo de fila, salida sin negativos), en la misma transacción. Los movimientos son inmutables. `products.stock` sigue siendo el total consolidado. La existencia inicial de un producto (alta o importación) se registra en la sucursal operativa. | Hecho |
+| B3 | Venta, POS y búsqueda validan `min(existencia de la sucursal, total)`; sin existencia local se bloquea. FEFO solo con lotes de la sucursal de la venta; sin venta, exige que el contexto del usuario sea el negocio del producto. Compras y lotes manuales registran movimientos en su sucursal. | Hecho |
+| B4 | `Product` sin `ScopedByBranch` ni `TracksBranch`; columna y acción «Ajustar» con la existencia de la sucursal activa. | Hecho |
+| B5 | `TransferService::transferBetweenBranches()` y acción «Transferir a sucursal»: salida y entrada atómicas, solo perfiles consolidados con escritura, misma empresa, sucursales activas; productos con lotes excluidos (se transfieren por compra/ajuste de lote). | Hecho |
+| B6 | Conteos por sucursal (`branch_stocks` o lotes locales). Listado de productos (columna, orden y filtros «Stock bajo» y «Sin stock»), exportación, etiquetas, cotizaciones, sustitutos, reporte de valor de inventario y matriz de variantes usan la existencia de la sucursal activa. Las vistas que aún leen el consolidado (alertas de mínimo, reposición, rotación, analítica IA y paneles de stock) se muestran solo a perfiles consolidados en la vista consolidada o en empresas de una sucursal (`ConsolidatedStockAccess`). La existencia inicial sin sucursal resoluble falla cerrada (no crea una «Principal» implícita). | Hecho con deuda técnica (ver abajo) |
+| B7 | `tests/Feature/S08BranchStockTest.php` (10 casos) y fixtures adaptadas. | Hecho: CI run `47118406033` 5/5 PASS (`ecd4716`) |
+
+Sin cambios en precios, ITBIS, crédito ni contabilidad: ningún observador contable reacciona a `InventoryMovement`. Corrección incidental: `Business::ensureMainBranch()` dejaba el contexto de tenant enlazado; ahora usa `TenantContext::run()`.
+
+## Deuda técnica aceptada (S-08)
+
+Aceptada por el responsable el 2026-12-03, con la condición de que no permita accesos indebidos, decisiones operativas incorrectas ni inconsistencias financieras.
+
+| ID | Pendiente | Mitigación vigente | Por qué no hay riesgo |
+|---|---|---|---|
+| TD-S08-1 | Alertas de stock mínimo por sucursal (`LowStock`, `CriticalStockWidget`, `ReorderAlerts`, alertas de ferretería) | Ocultas a perfiles atados a sucursal y a perfiles consolidados con una sucursal activa, salvo empresas de una sola sucursal | Nadie ve existencias de otra sucursal. Quien las ve está en la vista consolidada y la etiqueta indica «consolidado». |
+| TD-S08-2 | Reposición sugerida por sucursal (`HardwareReplenishment`) | Mismo control | Una sugerencia sobre el consolidado no se muestra a quien compra para una sola sucursal. |
+| TD-S08-3 | Rotación, inventario muerto, analítica IA y paneles de stock por sucursal | Mismo control; el panel de ferretería y el de farmacia omiten las tarjetas de stock | Informativos; no escriben movimientos ni asientos. |
+| TD-S08-4 | Mínimo (`min_stock`) único por producto | Los filtros comparan la existencia local con ese mínimo | El mínimo es de catálogo; un mínimo por sucursal es mejora funcional. |
+
+Efecto operativo: en empresas con varias sucursales, supervisores, gerentes y cajeros no ven esas páginas hasta que existan versiones por sucursal. Sin efecto contable: ventas, CxC, cajas, devoluciones y movimientos ya validan la existencia de la sucursal (`S08BranchStockTest`).
+

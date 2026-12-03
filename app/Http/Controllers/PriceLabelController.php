@@ -63,7 +63,7 @@ class PriceLabelController extends Controller
      */
     protected function resolveItem(string $id): ?array
     {
-        $variant = ProductVariant::query()->with('product:id,name,sku,barcode,price,stock')->find($id);
+        $variant = ProductVariant::query()->with('product:id,business_id,name,sku,barcode,price,stock')->find($id);
         if ($variant) {
             $product = $variant->product;
 
@@ -73,7 +73,7 @@ class PriceLabelController extends Controller
                 'sku' => $variant->sku ?: $product?->sku,
                 'barcode' => $variant->barcode ?: $product?->barcode,
                 'price' => (float) ($variant->price ?? $product?->price ?? 0),
-                'stock' => (float) ($variant->stock ?? $product?->stock ?? 0),
+                'stock' => $product?->stockInBranch(null, (string) $variant->id) ?? (float) ($variant->stock ?? 0),
             ];
         }
 
@@ -88,7 +88,7 @@ class PriceLabelController extends Controller
             'sku' => $product->sku,
             'barcode' => $product->barcode,
             'price' => (float) ($product->price ?? 0),
-            'stock' => (float) ($product->stock ?? 0),
+            'stock' => $product->stockInBranch(), // S-08: sucursal activa
         ];
     }
 

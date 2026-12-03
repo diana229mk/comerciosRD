@@ -58,7 +58,7 @@ class ProductsExport implements FromQuery, WithHeadings, WithMapping, ShouldAuto
             $product->category?->name,
             $product->price,
             $product->cost,
-            $product->stock,
+            $product->stockInBranch(), // S-08: sucursal activa; total en el consolidado
             $product->min_stock,
             $product->unit,
             $behavior === InventoryBehavior::DoNotDeduct->value

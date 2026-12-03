@@ -107,7 +107,7 @@ class PrintPriceLabels extends Page implements HasForms
             foreach ($products as $product) {
                 $variants = $product->variants()->where('is_active', true)->orderBy('sku')->get();
                 if ($variants->isEmpty()) {
-                    $productStock = (float) ($product->stock ?? 0);
+                    $productStock = $product->stockInBranch(); // S-08: sucursal activa
                     if ($onlyInStock && $productStock <= 0) {
                         continue;
                     }
@@ -127,7 +127,7 @@ class PrintPriceLabels extends Page implements HasForms
                 }
 
                 foreach ($variants as $variant) {
-                    $variantStock = (float) ($variant->stock ?? $product->stock ?? 0);
+                    $variantStock = $product->stockInBranch(null, (string) $variant->id);
                     if ($onlyInStock && $variantStock <= 0) {
                         continue;
                     }
@@ -164,7 +164,7 @@ class PrintPriceLabels extends Page implements HasForms
                 'sku' => $product->sku,
                 'barcode' => $product->barcode,
                 'price' => (float) ($product->price ?? 0),
-                'stock' => (float) ($product->stock ?? 0),
+                'stock' => $product->stockInBranch(),
             ])
             ->filter(fn (array $item) => ! $onlyInStock || (float) $item['stock'] > 0)
             ->values()

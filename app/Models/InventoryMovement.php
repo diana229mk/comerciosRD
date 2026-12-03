@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\InventoryMovementType;
+use App\Services\BranchStockLedger;
 use App\Traits\BelongsToBusiness;
 use App\Traits\ScopedByBranch;
 use App\Traits\TracksBranch;
@@ -33,11 +34,16 @@ class InventoryMovement extends Model
 
     public const TYPE_RETURN_OUT = 'return_out';       // Devolución a proveedor (salida)
 
+    public const TYPE_TRANSFER_IN = 'transfer_in';     // Entrada desde otra sucursal
+
+    public const TYPE_TRANSFER_OUT = 'transfer_out';   // Salida hacia otra sucursal
+
     /** @var list<string> */
     public const ENTRY_TYPES = [
         self::TYPE_PURCHASE,
         self::TYPE_ADJUSTMENT_IN,
         self::TYPE_RETURN_IN,
+        self::TYPE_TRANSFER_IN,
     ];
 
     /** @var list<string> */
@@ -45,6 +51,7 @@ class InventoryMovement extends Model
         self::TYPE_SALE,
         self::TYPE_ADJUSTMENT_OUT,
         self::TYPE_RETURN_OUT,
+        self::TYPE_TRANSFER_OUT,
     ];
 
     protected $fillable = [
@@ -171,6 +178,28 @@ class InventoryMovement extends Model
 
             // Cantidad siempre positiva; el tipo define el sentido
             $movement->quantity = abs((float) $movement->quantity);
+
+            // S-08 PR-B: existencia de la sucursal del movimiento (TracksBranch
+            // ya fijó branch_id). Una salida sin existencia local se rechaza
+            // antes de insertar.
+            $type = $movement->type instanceof InventoryMovementType
+                ? $movement->type
+                : InventoryMovementType::from((string) $movement->type);
+
+            app(BranchStockLedger::class)->apply(
+                businessId: (string) $movement->business_id,
+                branchId: (string) $movement->branch_id,
+                productId: (string) $movement->product_id,
+                variantId: $movement->variant_id ? (string) $movement->variant_id : null,
+                delta: $type->stockSign() * (float) $movement->quantity,
+                label: (string) (Product::withoutGlobalScopes()->whereKey($movement->product_id)->value('name') ?? ''),
+            );
+        });
+
+        static::updating(function (InventoryMovement $movement): void {
+            if ($movement->isDirty(['product_id', 'variant_id', 'type', 'quantity', 'branch_id'])) {
+                throw new \LogicException('Los movimientos de inventario son inmutables; registra un movimiento nuevo.');
+            }
         });
     }
 }

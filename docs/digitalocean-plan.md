@@ -6,6 +6,8 @@ Base común a las tres configuraciones: región **NYC3**, **Ubuntu 24.04 LTS**, 
 
 ## A. Económica (staging)
 
+Aprobada por el responsable el 2026-12-03. Pasos en el panel: [digitalocean-staging-panel.md](digitalocean-staging-panel.md).
+
 | Recurso | Plan | USD/mes |
 |---|---|---:|
 | Droplet Basic | 2 vCPU / 4 GB / 80 GB SSD | 24.00 |

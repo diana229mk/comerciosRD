@@ -270,7 +270,8 @@ class SaleService implements RecordsSale
                 }
 
                 $totalQtyForProduct = (float) ($qtyByProduct[(string) ($variantId ?? $product->id)] ?? $qty);
-                $availableStock = $variant ? (float) $variant->stock : (float) $product->stock;
+                // S-08 PR-B: existencia de la sucursal de la venta (y nunca más que el total).
+                $availableStock = $product->sellableStockHere($variant?->id);
                 if ($product->shouldDeductStockOnSale() && $availableStock < $totalQtyForProduct) {
                     $label = $variant ? $product->name.' · '.$variant->label() : $product->name;
                     $msg = "Stock insuficiente para \"{$label}\". Disponible: {$availableStock}, solicitado: {$totalQtyForProduct}";
@@ -757,6 +758,7 @@ class SaleService implements RecordsSale
                     'created_by' => auth()->id(),
                 ]);
                 $movement->business_id = $sale->business_id;
+                $movement->branch_id = $batch->branch_id ?? $sale->branch_id;
                 $movement->batch_id = $batch->id;
                 $movement->sale_return_operation_id = $operation->id;
                 $movement->save();

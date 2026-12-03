@@ -37,7 +37,7 @@ class StockCountConcurrencyTest extends TestCase
         // Las sesiones necesitan fixtures confirmados: solo se escriben copias vacías con prefijo propio.
         $this->tablePrefix = 'crd_count_test_'.bin2hex(random_bytes(8)).'_';
         foreach ([
-            'users', 'businesses', 'user_business', 'branches', 'products',
+            'users', 'businesses', 'user_business', 'branches', 'products', 'branch_stocks',
             'product_batches', 'stock_counts', 'stock_count_items', 'inventory_movements',
         ] as $source) {
             $table = $this->tablePrefix.$source;

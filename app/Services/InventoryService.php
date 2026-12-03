@@ -10,7 +10,6 @@ use App\Models\ProductBatch;
 use App\Models\ProductVariant;
 use App\Models\SaleItem;
 use App\Models\SaleItemBatch;
-use App\Models\User;
 use App\Scopes\BranchScope;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -33,7 +32,13 @@ class InventoryService
      *     unit_cost?: float|null,
      *     reference?: Model|null,
      *     created_by?: string|null,
+     *     branch_id?: string|null,
      * }  $data
+     *
+     * S-08 PR-B: la sucursal del movimiento es branch_id explícito, la de la
+     * referencia (venta, compra, pedido, conteo) o la resuelta por
+     * TracksBranch. InventoryMovement actualiza branch_stocks y rechaza
+     * salidas sin existencia en esa sucursal.
      */
     public function move(Product $product, array $data): InventoryMovement
     {
@@ -93,6 +98,7 @@ class InventoryService
             ]);
 
             $movement->business_id = $locked->business_id;
+            $movement->branch_id = $data['branch_id'] ?? static::referenceBranchId($reference);
             $movement->save();
 
             if ($variant) {
@@ -209,23 +215,15 @@ class InventoryService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            // S3a+: si el negocio tiene el flag strict_branch_stock activo
-            // Y hay sesión con branch_id, sólo consideramos lotes de esa
-            // sucursal + los "sin sucursal" (fondo común: batches viejos o
-            // inventario central). Si el flag está off o no hay branch en
-            // sesión (jobs/CLI/API), se comporta como antes.
-            $strictBranch = static::shouldRestrictToBranch($locked);
+            // S-08 PR-B: solo lotes de la sucursal de la venta (sin "fondo
+            // común": un lote sin sucursal no se vende desde ninguna).
+            $strictBranch = static::saleBranchId($locked, $sale);
 
             $batches = ProductBatch::withoutBusinessScope()
                 ->withoutGlobalScope(BranchScope::class)
                 ->where('business_id', $locked->business_id)
                 ->where('product_id', $locked->id)
-                ->when($strictBranch, function ($q) use ($strictBranch): void {
-                    $q->where(function ($sub) use ($strictBranch): void {
-                        $sub->whereNull('branch_id')
-                            ->orWhere('branch_id', $strictBranch);
-                    });
-                })
+                ->where('branch_id', $strictBranch)
                 ->sellable($blockNearDays)
                 ->fefoOrder()
                 ->lockForUpdate()
@@ -233,9 +231,7 @@ class InventoryService
 
             $available = (float) $batches->sum('quantity');
             if ($available + 1e-6 < $needed) {
-                $branchNote = $strictBranch
-                    ? ' en esta sucursal'
-                    : '';
+                $branchNote = ' en esta sucursal';
 
                 throw new RuntimeException(
                     "Stock vendible insuficiente para \"{$locked->name}\"{$branchNote}. Disponible en lotes vigentes: {$available}, solicitado: {$needed}."
@@ -278,6 +274,7 @@ class InventoryService
                     'created_by' => auth()->id(),
                 ]);
                 $movement->business_id = $locked->business_id;
+                $movement->branch_id = $strictBranch;
                 $movement->batch_id = $batch->id;
                 $movement->save();
 
@@ -443,6 +440,7 @@ class InventoryService
                     'created_by' => auth()->id(),
                 ]);
                 $movement->business_id = $locked->business_id;
+                $movement->branch_id = $batch->branch_id ?? static::referenceBranchId($sale);
                 $movement->batch_id = $batch->id;
                 $movement->save();
 
@@ -520,6 +518,7 @@ class InventoryService
                     'created_by' => auth()->id(),
                 ]);
                 $movement->business_id = $locked->business_id;
+                $movement->branch_id = $batch->branch_id ?? static::referenceBranchId($sale);
                 $movement->batch_id = $batch->id;
                 $movement->save();
 
@@ -531,44 +530,90 @@ class InventoryService
     }
 
     /**
-     * S3a+ · Decide si limitar la deducción FEFO a lotes de la sucursal
-     * actual (más lotes "sin sucursal", fondo común).
-     *
-     * Devuelve la sucursal autorizada si el flag está activo. En flujos
-     * autenticados, cualquier contexto ausente o inválido falla cerrado.
-     * Las ventas de jobs/CLI deben establecer una identidad de usuario y
-     * sucursal autorizada antes de descontar lotes.
+     * S-08 PR-B · Alta, edición o baja manual de un lote: registra el ajuste
+     * como movimiento en la sucursal del lote (antes solo se recalculaba
+     * products.stock sin rastro).
      */
-    protected static function shouldRestrictToBranch(Product $product): ?string
+    public function recordBatchAdjustment(ProductBatch $batch, float $delta, string $reason): ?InventoryMovement
     {
-        $business = Business::query()->find($product->business_id);
-        if (! $business || ! $business->hasFeature('strict_branch_stock')) {
+        $delta = round($delta, 3);
+        if (abs($delta) < 0.0005) {
             return null;
         }
 
-        $user = auth()->user();
-        if (! $user instanceof User) {
-            throw new RuntimeException(
-                'La venta requiere una sucursal explícita cuando strict_branch_stock está activo.'
-            );
+        return DB::transaction(function () use ($batch, $delta, $reason): InventoryMovement {
+            /** @var Product $locked */
+            $locked = Product::withoutBusinessScope()
+                ->where('business_id', $batch->business_id)
+                ->whereKey($batch->product_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $newStock = round(max(0, (float) $locked->stock + $delta), 3);
+            $type = $delta > 0 ? InventoryMovementType::AdjustmentIn : InventoryMovementType::AdjustmentOut;
+
+            $movement = new InventoryMovement([
+                'product_id' => $locked->id,
+                'type' => $type,
+                'quantity' => abs($delta),
+                'stock_after' => $newStock,
+                'unit_cost' => $batch->cost ?? $locked->cost,
+                'reason' => $reason.($batch->code ? ' · Lote '.$batch->code : ''),
+                'reference_id' => $batch->getKey(),
+                'reference_type' => ProductBatch::class,
+                'created_by' => auth()->id(),
+            ]);
+            $movement->business_id = $locked->business_id;
+            $movement->branch_id = $batch->branch_id;
+            $movement->batch_id = $batch->id;
+            $movement->save();
+
+            $locked->forceFill(['stock' => $newStock])->saveQuietly();
+
+            return $movement;
+        });
+    }
+
+    /**
+     * Sucursal de la referencia (venta, compra, pedido, conteo…), si tiene.
+     */
+    public static function referenceBranchId(?Model $reference): ?string
+    {
+        if ($reference === null) {
+            return null;
         }
 
-        $sessionBusinessId = session(\App\Services\AuthContextResolver::SESSION_BUSINESS_ID)
-            ?: (app()->bound('currentBusinessId') ? app('currentBusinessId') : null)
-            ?: $user->current_business_id;
+        $branchId = $reference->getAttribute('branch_id');
 
-        if ((string) $sessionBusinessId !== (string) $product->business_id) {
-            throw new AuthorizationException('No se pudo verificar el negocio de la venta.');
+        return $branchId !== null && $branchId !== '' ? (string) $branchId : null;
+    }
+
+    /**
+     * S-08 PR-B · Sucursal de la que se descuentan lotes: la de la venta o,
+     * sin venta, la operativa del usuario. Falla cerrado si es ambigua.
+     */
+    protected static function saleBranchId(Product $product, ?Model $sale): string
+    {
+        $branchId = static::referenceBranchId($sale);
+
+        if ($branchId === null) {
+            $user = auth()->user();
+            if ($user !== null) {
+                // Sin venta, el contexto del usuario debe ser el negocio del producto.
+                $contextBusinessId = session(AuthContextResolver::SESSION_BUSINESS_ID)
+                    ?: (app()->bound('currentBusinessId') ? app('currentBusinessId') : null)
+                    ?: $user->getAttribute('current_business_id');
+
+                if ((string) $contextBusinessId !== (string) $product->business_id) {
+                    throw new AuthorizationException('No se pudo verificar el negocio de la venta.');
+                }
+            }
+
+            $branchId = InventoryMovement::resolveOperationalBranchId($product);
         }
 
-        $snapshot = app(BranchAccessContext::class)
-            ->resolveFor($user, (string) $product->business_id);
-        $branchId = $snapshot->effectiveBranchId();
-
-        if (! $snapshot->shouldRestrictReads() || $branchId === null) {
-            throw new AuthorizationException(
-                'Selecciona una sucursal antes de vender con strict_branch_stock activo.'
-            );
+        if ($branchId === null) {
+            throw new AuthorizationException('Selecciona una sucursal antes de vender.');
         }
 
         return $branchId;

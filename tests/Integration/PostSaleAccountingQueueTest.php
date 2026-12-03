@@ -101,7 +101,7 @@ class PostSaleAccountingQueueTest extends TestCase
         foreach ([
             'users', 'businesses', 'user_business', 'branches', 'accounts',
             'products', 'product_batches', 'sales', 'sale_items', 'sale_item_batches',
-            'inventory_movements', 'sales_daily', 'cash_sessions',
+            'inventory_movements', 'branch_stocks', 'sales_daily', 'cash_sessions',
             'journal_entries', 'journal_entry_lines', 'failed_jobs', 'accounting_outbox', 'accounting_sequences',
             'customers', 'receivables', 'receivable_payments', 'sale_checkout_requests',
         ] as $source) {

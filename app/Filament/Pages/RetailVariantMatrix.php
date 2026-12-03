@@ -50,7 +50,7 @@ class RetailVariantMatrix extends Page implements HasForms
                     ->placeholder("Negro\nBlanco\nAzul")
                     ->required(),
                 Forms\Components\TextInput::make('stock')
-                    ->label('Stock inicial por variante')
+                    ->label('Stock inicial por variante (sucursal actual)')
                     ->numeric()
                     ->default(0)
                     ->minValue(0),

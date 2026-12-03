@@ -50,7 +50,9 @@ class HardwareAiInsights extends Page
         $user = auth()->user();
         if (! $tenant instanceof Business || ! $user instanceof User) return false;
         if (! $tenant->isHardwareStore()) return false;
-        return $user->hasRoleInBusiness(['owner', 'admin', 'supervisor']);
+        // S-08: usa la existencia consolidada; solo en la vista consolidada.
+        return $user->hasRoleInBusiness(['owner', 'admin', 'supervisor'])
+            && \App\Support\ConsolidatedStockAccess::allowed($tenant);
     }
 
     public static function canAccess(): bool

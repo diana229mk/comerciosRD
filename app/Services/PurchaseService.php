@@ -145,6 +145,7 @@ class PurchaseService
             'created_by' => $purchase->created_by ?? auth()->id(),
         ]);
         $batch->business_id = $purchase->business_id;
+        $batch->branch_id = $purchase->branch_id; // S-08 PR-B: el lote es de la sucursal que recibe
         $batch->save();
 
         $item->forceFill(['batch_id' => $batch->id])->saveQuietly();
@@ -166,6 +167,7 @@ class PurchaseService
             'created_by' => $purchase->created_by ?? auth()->id(),
         ]);
         $movement->business_id = $purchase->business_id;
+        $movement->branch_id = $batch->branch_id;
         $movement->batch_id = $batch->id;
         $movement->save();
 

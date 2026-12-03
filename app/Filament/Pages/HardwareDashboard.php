@@ -70,10 +70,12 @@ class HardwareDashboard extends Page
             ->limit(5)->get();
 
         // Alertas
+        // S-08: alertas y valor de inventario usan el total consolidado.
+        $showStock = \App\Support\ConsolidatedStockAccess::allowed();
         $alertSvc = app(InventoryAlertService::class);
-        $low = $alertSvc->lowStock($bid)->count();
-        $over = $alertSvc->overStock($bid)->count();
-        $dead = $alertSvc->deadStock($bid)->count();
+        $low = $showStock ? $alertSvc->lowStock($bid)->count() : 0;
+        $over = $showStock ? $alertSvc->overStock($bid)->count() : 0;
+        $dead = $showStock ? $alertSvc->deadStock($bid)->count() : 0;
 
         // CxC aging (si módulo receivables activo)
         $aging = ['due_0_30' => 0.0, 'due_31_60' => 0.0, 'due_61_90' => 0.0, 'due_90_plus' => 0.0];
@@ -91,12 +93,12 @@ class HardwareDashboard extends Page
         }
 
         // Valor total inventario (stock × cost)
-        $invValue = (float) Product::query()->where('business_id', $bid)
+        $invValue = ! $showStock ? 0.0 : (float) Product::query()->where('business_id', $bid)
             ->where('is_active', true)
             ->selectRaw('COALESCE(SUM(stock * cost), 0) as v')
             ->value('v');
 
         return compact('salesToday', 'salesMonth', 'countToday', 'margin', 'topProducts',
-            'low', 'over', 'dead', 'aging', 'invValue');
+            'low', 'over', 'dead', 'aging', 'invValue', 'showStock');
     }
 }

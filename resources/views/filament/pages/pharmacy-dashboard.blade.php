@@ -2,11 +2,13 @@
     @php $d = $this->getData(); @endphp
 
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        @if (($d['lowStock'] ?? null) !== null)
         <a href="{{ \App\Filament\Pages\ReorderAlerts::getUrl() }}" class="rounded-xl bg-white dark:bg-gray-800 shadow p-4 hover:shadow-lg">
             <div class="text-xs text-gray-500 uppercase">Stock bajo</div>
             <div class="text-3xl font-bold text-orange-600">{{ $d['lowStock'] ?? 0 }}</div>
             <div class="text-xs text-gray-500">Agotados: {{ $d['outOfStock'] ?? 0 }}</div>
         </a>
+        @endif
         <div class="rounded-xl bg-white dark:bg-gray-800 shadow p-4">
             <div class="text-xs text-gray-500 uppercase">Vencidos con stock</div>
             <div class="text-3xl font-bold text-red-600">{{ $d['expired'] ?? 0 }}</div>

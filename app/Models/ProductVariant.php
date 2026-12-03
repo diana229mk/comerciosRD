@@ -24,6 +24,20 @@ class ProductVariant extends Model
 
     public function product(): BelongsTo { return $this->belongsTo(Product::class); }
 
+    protected static function booted(): void
+    {
+        // S-08 PR-B: saldo de apertura por sucursal (ver Product::booted()).
+        static::created(function (ProductVariant $v): void {
+            Product::applyOpeningStock($v, (float) $v->stock, (string) $v->getKey());
+        });
+
+        static::updated(function (ProductVariant $v): void {
+            if ($v->wasChanged('stock')) {
+                Product::applyOpeningStock($v, (float) $v->stock - (float) $v->getOriginal('stock'), (string) $v->getKey());
+            }
+        });
+    }
+
     public function inventoryMovements(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(InventoryMovement::class, 'variant_id');
