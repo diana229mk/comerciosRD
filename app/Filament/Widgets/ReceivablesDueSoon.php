@@ -34,7 +34,7 @@ class ReceivablesDueSoon extends BaseWidget
     {
         return $table
             ->query(
-                Receivable::query()
+                Receivable::query()->visibleInCurrentBranch()
                     ->where('status', '!=', 'pagada')
                     ->where('balance', '>', 0)
                     ->whereBetween('due_date', [

@@ -109,6 +109,18 @@ class EditBusinessUser extends EditRecord
         $branchRaw = $this->data['branch_id'] ?? null;
         $branchId = filled($branchRaw) ? (string) $branchRaw : null;
 
+        // S-08: el personal de sucursal (incluido supervisor/encargado) debe
+        // tener sucursal; sin ella no podría operar. Por defecto, la principal.
+        if ($branchId === null && ! \App\Services\BranchAccessContext::canConsolidate(false, $role, null)) {
+            $branchId = $tenant->mainBranch()?->getKey();
+            if ($branchId === null) {
+                throw ValidationException::withMessages([
+                    'data.branch_id' => 'Asigna una sucursal a este puesto.',
+                ]);
+            }
+            $branchId = (string) $branchId;
+        }
+
         // Guarda de no-elevación: solo un owner puede promover a owner.
         $currentRoleOfEditor = auth()->user()?->getRoleInCurrentBusiness();
         if ($role === 'owner' && $currentRoleOfEditor !== 'owner') {

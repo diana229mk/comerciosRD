@@ -28,17 +28,17 @@ class ReceivablesWidget extends BaseWidget
 
     protected function getStats(): array
     {
-        $pending = (float) Receivable::query()
+        $pending = (float) Receivable::query()->visibleInCurrentBranch()
             ->where('status', '!=', 'pagada')
             ->where('balance', '>', 0)
             ->sum('balance');
 
-        $overdue = (float) Receivable::query()
+        $overdue = (float) Receivable::query()->visibleInCurrentBranch()
             ->where('status', 'vencida')
             ->where('balance', '>', 0)
             ->sum('balance');
 
-        $count = (int) Receivable::query()
+        $count = (int) Receivable::query()->visibleInCurrentBranch()
             ->where('status', '!=', 'pagada')
             ->where('balance', '>', 0)
             ->count();

@@ -139,7 +139,7 @@ class BusinessUserResource extends Resource
                             ->searchable()
                             ->nullable()
                             ->placeholder('Sin sucursal específica')
-                            ->helperText('Opcional. Si el negocio no tiene sucursales, déjalo vacío.')
+                            ->helperText('Obligatoria para el personal de sucursal (si la dejas vacía se usa la principal). Dueño, administrador y contable sin sucursal ven el consolidado.')
                             ->visible(function (): bool {
                                 $tenant = Filament::getTenant();
 

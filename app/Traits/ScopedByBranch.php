@@ -5,18 +5,12 @@ namespace App\Traits;
 use App\Scopes\BranchScope;
 
 /**
- * FASE S4a — Aísla las lecturas del modelo por sucursal.
+ * S-08 — Aísla las lecturas del modelo por sucursal (BranchScope, siempre
+ * activo). Ver App\Scopes\BranchScope para las reglas.
  *
- * Aplica el global scope BranchScope, que solo activa el filtro cuando el
- * negocio tiene la feature `strict_branch_scope` y el usuario NO es
- * owner/admin/supervisor. Ver App\Scopes\BranchScope para reglas exactas.
- *
- * Modelos objetivo (operaciones): Sale, Order, CashSession, Expense, Purchase.
- *
- * ProductBatch e InventoryMovement mantienen su guarda en InventoryService:
- * aplicarles este scope podría ocultar lotes legítimos durante ventas.
- * StockCount y StockCountItem sí usan este scope porque cada conteo pertenece
- * a una sucursal y no debe exponer ni modificar conteos de otras sucursales.
+ * Modelos: Sale, Order, CashSession, Expense, Purchase, InventoryMovement,
+ * ProductBatch, StockCount, StockCountItem, SalesDaily y Product (los
+ * productos sin sucursal son catálogo común).
  */
 trait ScopedByBranch
 {

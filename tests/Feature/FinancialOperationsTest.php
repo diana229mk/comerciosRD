@@ -602,6 +602,7 @@ class FinancialOperationsTest extends TestCase
             $member->businesses()->attach($fixture['business']->id, [
                 'role' => $role,
                 'is_active' => true,
+                'branch_id' => $fixture['sale']->branch_id ?? $fixture['business']->ensureMainBranch()->id,
             ]);
         }
         $this->setTenant($fixture['business'], $cashier);

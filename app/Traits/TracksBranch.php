@@ -3,38 +3,70 @@
 namespace App\Traits;
 
 use App\Models\Branch;
+use App\Models\Business;
+use App\Scopes\BranchScope;
 use App\Services\AuthContextResolver;
+use App\Services\BranchAccessContext;
+use App\Services\BranchAccessSnapshot;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Auth;
 
 /**
- * Rellena automáticamente branch_id al crear un modelo, si no vino explícito.
+ * Fija branch_id al crear operaciones (ventas, caja, gastos, compras, pedidos,
+ * movimientos, lotes, conteos).
  *
- * FASE S2 — Persistir dato, no filtrar todavía.
+ * S-08 — falla cerrado. Orden de resolución:
+ *  1) branch_id explícito. Si el usuario está atado a una sucursal, debe ser
+ *     la suya.
+ *  2) Sucursal de la sesión (solo si la sesión es del mismo negocio).
+ *  3) Sucursal asignada del usuario autenticado.
+ *  4) Si el negocio tiene una sola sucursal activa, esa; si no tiene
+ *     ninguna, se crea la "Principal" (toda empresa tiene una).
+ *  5) Varias sucursales y ninguna elegida → error: no se crean operaciones
+ *     sin sucursal. Excepción: el catálogo común (Product) queda sin sucursal.
  *
- * Orden de resolución:
- *  1) Si el modelo ya trae branch_id → respetar.
- *  2) session('current_business_id') === business_id del modelo →
- *     leer session('current_branch_id').
- *  3) Si no, deja null. NUNCA lanza.
- *
- * NO se agrega global scope. Los reportes siguen viendo todo el negocio.
- * NO se cambia branch_id al editar (inmutable como business_id).
+ * El perfil de solo lectura (contable consolidado) no puede crear operaciones.
+ * branch_id es inmutable al editar.
  */
 trait TracksBranch
 {
     protected static function bootTracksBranch(): void
     {
         static::creating(function (Model $model): void {
+            $snapshot = static::branchSnapshotFor($model);
+
+            if ($snapshot?->readOnly) {
+                throw new AuthorizationException('Tu perfil es de solo lectura.');
+            }
+
             $current = $model->getAttribute('branch_id');
             if ($current !== null && $current !== '') {
+                if ($snapshot && ! $snapshot->canSwitchBranches
+                    && (string) $current !== (string) $snapshot->effectiveBranchId()
+                ) {
+                    throw new AuthorizationException('No puedes registrar operaciones en otra sucursal.');
+                }
+
                 return;
             }
 
-            $branchId = static::resolveCurrentBranchId($model);
-            if ($branchId !== null) {
-                $model->setAttribute('branch_id', $branchId);
+            $branchId = static::resolveCurrentBranchId($model)
+                ?? $snapshot?->effectiveBranchId();
+
+            // Catálogo común: sin sucursal elegida, el producto es de todas.
+            if ($branchId === null && BranchScope::sharesBranchlessRecords($model)) {
+                return;
             }
+
+            $branchId ??= static::resolveSoleBranchId($model);
+
+            if ($branchId === null) {
+                throw new \DomainException('Selecciona una sucursal antes de registrar esta operación.');
+            }
+
+            $model->setAttribute('branch_id', $branchId);
         });
 
         // Inmutabilidad: branch_id se fija al crear, no se cambia por update
@@ -52,6 +84,22 @@ trait TracksBranch
     public function branch(): BelongsTo
     {
         return $this->belongsTo(Branch::class);
+    }
+
+    /**
+     * Contexto del usuario autenticado para el negocio del modelo; null sin
+     * usuario (jobs, CLI) o sin negocio.
+     */
+    protected static function branchSnapshotFor(Model $model): ?BranchAccessSnapshot
+    {
+        $user = Auth::user();
+        $businessId = $model->getAttribute('business_id');
+
+        if (! $user || ! $businessId) {
+            return null;
+        }
+
+        return app(BranchAccessContext::class)->resolveFor($user, (string) $businessId);
     }
 
     protected static function resolveCurrentBranchId(Model $model): ?string
@@ -74,9 +122,44 @@ trait TracksBranch
                 return (string) $branchId;
             }
         } catch (\Throwable) {
-            // Sin sesión (jobs, tinker, tests): sigue null.
+            // Sin sesión (jobs, CLI): se resuelve por la sucursal única.
         }
 
         return null;
+    }
+
+    /**
+     * Sucursal sin ambigüedad: la única activa del negocio. Un negocio sin
+     * sucursales recibe su "Principal".
+     */
+    protected static function resolveSoleBranchId(Model $model): ?string
+    {
+        $businessId = $model->getAttribute('business_id');
+        if (! $businessId) {
+            return null;
+        }
+
+        $active = Branch::withoutBusinessScope()
+            ->where('business_id', $businessId)
+            ->where('is_active', true)
+            ->limit(2)
+            ->pluck('id');
+
+        if ($active->count() === 1) {
+            return (string) $active->first();
+        }
+
+        if ($active->isNotEmpty()) {
+            return null;
+        }
+
+        $hasAny = Branch::withoutBusinessScope()->where('business_id', $businessId)->exists();
+        if ($hasAny) {
+            return null;
+        }
+
+        $business = Business::withoutGlobalScopes()->find($businessId);
+
+        return $business instanceof Business ? (string) $business->ensureMainBranch()->getKey() : null;
     }
 }

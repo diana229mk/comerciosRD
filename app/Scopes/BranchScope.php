@@ -2,8 +2,6 @@
 
 namespace App\Scopes;
 
-use App\Models\StockCount;
-use App\Models\StockCountItem;
 use App\Services\AuthContextResolver;
 use App\Services\BranchAccessContext;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -14,50 +12,52 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
 
 /**
- * FASE S4a — Global scope de aislamiento por sucursal.
+ * S-08 — Global scope de aislamiento por sucursal (siempre activo).
  *
- * Opt-in por negocio via feature flag `strict_branch_scope`.
+ * Aplica cuando hay usuario autenticado y su contexto efectivo tiene una
+ * sucursal: personal de local (cajero, vendedor, inventario, supervisor,
+ * admin de local) o un owner/admin/contable que eligió una sucursal en el
+ * selector. Owner/admin de casa matriz y contable sin sucursal elegida ven
+ * el consolidado.
  *
- * Aplica SOLO si TODAS las condiciones se cumplen:
- *   1. Hay usuario autenticado.
- *   2. Hay negocio actual resuelto en sesión y coincide con el del modelo.
- *   3. Ese negocio tiene la feature `strict_branch_scope` habilitada.
- *   4. El usuario NO es owner/admin/supervisor/manager en ese negocio.
- *   5. El usuario tiene una sucursal asignada (pivot user_business.branch_id).
+ * Los registros con branch_id NULL NO se comparten: solo aparecen en la
+ * vista consolidada. Excepción: el catálogo común (Product sin sucursal).
  *
- * Cuando aplica, restringe por sucursal. Los conteos de inventario no admiten
- * branch_id NULL porque contienen snapshots de cantidades y costos.
- *
- * FASE H1: la resolución (business, features, pivot) se lee de
- * BranchAccessContext (cache request-scoped) para evitar N+1 sobre
- * `businesses` y `user_business` en cada query filtrada.
- *
- * Cero cambios si el flag está apagado (default).
+ * La resolución (business, pivot, rol) se lee de BranchAccessContext
+ * (cache request-scoped).
  */
 final class BranchScope implements Scope
 {
     public function apply(Builder $builder, Model $model): void
     {
-        $branchId = $this->resolveBranchId($model);
+        $branchId = self::restrictedBranchIdFor($model);
 
         if ($branchId === null) {
             return;
         }
 
-        $table = $model->getTable();
-        $allowUnassignedBranch = ! ($model instanceof StockCount)
-            && ! ($model instanceof StockCountItem);
+        $column = $model->getTable().'.branch_id';
 
-        $builder->where(function (Builder $q) use ($branchId, $table, $allowUnassignedBranch): void {
-            $q->where("{$table}.branch_id", $branchId)
-                ->when($allowUnassignedBranch, fn (Builder $q) => $q->orWhereNull("{$table}.branch_id"));
-        });
+        if (self::sharesBranchlessRecords($model)) {
+            $builder->where(fn (Builder $q) => $q->where($column, $branchId)->orWhereNull($column));
+
+            return;
+        }
+
+        $builder->where($column, $branchId);
+    }
+
+    /** Catálogo común (Product): los registros sin sucursal se comparten. */
+    public static function sharesBranchlessRecords(Model $model): bool
+    {
+        return method_exists($model, 'branchlessRecordsAreShared') && $model->branchlessRecordsAreShared();
     }
 
     /**
-     * Devuelve el branch_id a filtrar, o null si el scope NO debe aplicar.
+     * Devuelve el branch_id a filtrar, o null si el usuario ve el consolidado
+     * (o no hay usuario autenticado: jobs, CLI).
      */
-    private function resolveBranchId(Model $model): ?string
+    public static function restrictedBranchIdFor(Model $model): ?string
     {
         if (! Auth::check()) {
             return null;
@@ -85,10 +85,6 @@ final class BranchScope implements Scope
 
         $snapshot = app(BranchAccessContext::class)->resolveFor($user, (string) $sessionBusinessId);
 
-        if (! $snapshot->shouldRestrictReads()) {
-            return null;
-        }
-
-        return $snapshot->effectiveBranchId();
+        return $snapshot->shouldRestrictReads() ? $snapshot->effectiveBranchId() : null;
     }
 }

@@ -28,6 +28,16 @@ class Product extends Model
     use SoftDeletes;
     use TracksBranch;
 
+    /**
+     * S-08 (transitorio hasta la existencia por sucursal, PR-B): un producto
+     * sin sucursal es catálogo común visible en todas las sucursales; uno con
+     * sucursal es local y su `stock` es la existencia de ese local.
+     */
+    public function branchlessRecordsAreShared(): bool
+    {
+        return true;
+    }
+
     protected $fillable = [
         // business_id: lo inyecta el trait (NO fillable — anti mass-assignment)
         'category_id',

@@ -33,7 +33,7 @@ class ReceivablesAlert extends BaseWidget
     {
         return $table
             ->query(
-                Receivable::query()
+                Receivable::query()->visibleInCurrentBranch()
                     ->dueSoon(7)
                     ->limit(8)
             )

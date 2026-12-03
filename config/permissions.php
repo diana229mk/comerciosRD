@@ -114,10 +114,10 @@ return [
             'view_accounts', 'create_accounts', 'edit_accounts',
             'view_journal', 'create_journal', 'edit_journal',
             'view_income_statement', 'view_balance_sheet',
-            // Gastos, pagos y cobros
-            'view_expenses', 'create_expenses', 'edit_expenses',
-            'view_payables', 'create_payables', 'edit_payables',
-            'view_receivables', 'create_receivables', 'edit_receivables',
+            // Gastos, pagos y cobros: consolidado de solo lectura (S-08)
+            'view_expenses',
+            'view_payables',
+            'view_receivables',
             // Lectura de operación
             'view_sales', 'view_orders', 'view_products', 'view_customers',
             'view_purchases', 'view_suppliers',

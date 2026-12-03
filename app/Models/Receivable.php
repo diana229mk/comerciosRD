@@ -106,6 +106,27 @@ class Receivable extends Model
             ->orderByDesc('created_at');
     }
 
+    /**
+     * S-08 — Una CxC pertenece a la sucursal de su venta. En un contexto
+     * restringido a una sucursal solo se ven las CxC de ventas de esa
+     * sucursal; las CxC manuales (sin venta) quedan en el consolidado.
+     *
+     * Scope opcional: se aplica en pantallas, widgets y reportes. No es
+     * global para no alterar las lecturas internas de integridad de CxC.
+     */
+    public function scopeVisibleInCurrentBranch(Builder $query): Builder
+    {
+        $branchId = \App\Scopes\BranchScope::restrictedBranchIdFor($this);
+
+        if ($branchId === null) {
+            return $query;
+        }
+
+        return $query->whereIn($this->qualifyColumn('sale_id'), function ($q) use ($branchId): void {
+            $q->select('sales.id')->from('sales')->where('sales.branch_id', $branchId);
+        });
+    }
+
     public function scopeOpen(Builder $query): Builder
     {
         return $query->whereIn('status', ['pendiente', 'parcial', 'vencida']);

@@ -18,11 +18,13 @@ final class BranchAccessSnapshot
         public readonly ?string $branchId,
         public readonly ?string $viewBranchId = null,
         public readonly bool $canSwitchBranches = false,
+        public readonly bool $readOnly = false,
     ) {}
 
     /**
-     * Dueño/admin de casa matriz puede ver todo o un local.
-     * Encargado/cajero de un local siempre ve solo ese local.
+     * Owner/admin de casa matriz y contable pueden ver todo o un local.
+     * El resto del personal siempre ve solo su sucursal asignada.
+     * `readOnly` (contable) no puede crear ni modificar operaciones.
      */
     public function shouldRestrictReads(): bool
     {
