@@ -1,0 +1,81 @@
+# S-08 — Aislamiento entre sucursales: análisis y propuesta
+
+Estado: **propuesta autorizada (2026-12-01); implementación dividida en dos PR**:
+
+- **PR-A** (PR #3, rama `feat/s08-branch-isolation`, borrador, sin fusionar): visibilidad, roles, creación fallo-cerrado y CxC (P1–P3, P6 parcial, P7, P8). Detalle en «Estado de la implementación».
+- **PR-B** (pendiente de aprobar el diseño): existencias por sucursal, catálogo compartido y transferencias (P4, P5, resto de P6). Toca la lógica de inventario y venta, por lo que se presenta antes de codificar («Diseño propuesto para PR-B»).
+
+## Reglas de negocio (responsable, 2026-12-01)
+
+- **Compartido dentro de la empresa:** catálogo de productos, categorías, clientes, proveedores y configuración.
+- **Aislado por sucursal:** inventario y existencias, ventas, cajas y sesiones, devoluciones, movimientos financieros y operaciones comerciales.
+- Owner y admin ven el consolidado según sus permisos.
+- Un `branch_id` NULL **no** da acceso a todas las sucursales.
+- Ninguna empresa accede a datos de otra.
+
+## Resultado del análisis
+
+| Regla | Cumple | Evidencia |
+|---|---|---|
+| Aislamiento entre empresas | **Sí** | `BusinessScope` falla cerrado si no hay empresa en contexto (`app/Scopes/BusinessScope.php:24-95`); `BelongsToBusiness` fija `business_id` y lo hace inmutable (`app/Traits/BelongsToBusiness.php:27-62`); `BranchScope` rechaza un modelo de otra empresa (`app/Scopes/BranchScope.php:80-84`); `TenantIsolationTest`, `EdgeSecurityTest`, `ProductCategoryTenantTest` en CI. No se encontró IDOR entre empresas. |
+| Consolidado para owner y admin | **Sí** | `BranchAccessContext.php:31,116-118`: owner, admin, supervisor y manager sin sucursal asignada pueden alternar sucursales o ver todo; `BranchAdminScopeTest.php:78-179`. |
+| Clientes, proveedores y categorías compartidos | **Sí** | No usan `ScopedByBranch`. |
+| Catálogo compartido | **No (G4)** | `Product` usa `TracksBranch` + `ScopedByBranch`: un producto creado desde una sucursal queda oculto a las demás. |
+| NULL no visible para todas | **No (G1)** | `BranchScope.php:48-54` añade `OR branch_id IS NULL` (salvo `StockCount`/`StockCountItem`); `TenantPolicy.php:68-91` igual. |
+| Aislamiento por defecto | **No (G2)** | Un usuario no admin **sin** sucursal asignada ve toda la empresa si `strict_branch_scope` está apagado (`BranchAccessContext.php:120-122`). La feature solo se enciende al crear sucursal + admin desde el panel master (`BranchesRelationManager.php:150-153`). `TracksBranch` deja `branch_id` NULL si no hay sucursal en sesión, lo que alimenta G1. |
+| Existencias por sucursal | **No (G3)** | Con `strict_branch_stock` apagado (por defecto), la venta consume lotes de cualquier sucursal; encendido, usa los de la sucursal más los lotes NULL como "fondo común" (`InventoryService.php:212-232`). |
+| Hijos financieros aislados | **Parcial (G5)** | Sin `branch_id` ni scope: `Receivable`/`ReceivablePayment` (`ReceivableResource.php:408-423`, visible a admin, supervisor y accountant con `view_receivables`), `CashSessionMovement`, devoluciones, `StockTransfer`. Asientos contables (`JournalEntryResource.php:358-364`) solo para owner y admin: consolidado correcto. |
+
+Como producción empieza vacía, **no hay registros NULL heredados**: la corrección no requiere migrar datos.
+
+## Propuesta
+
+| # | Cambio | Impacto comercial y financiero |
+|---|---|---|
+| P1 | Toda empresa nace con una sucursal "Principal", y `strict_branch_scope` y `strict_branch_stock` quedan encendidos para todas. | Mismo comportamiento para empresas de una o varias sucursales. |
+| P2 | Quitar `orWhereNull` en `BranchScope` y `TenantPolicy` para los modelos operativos; los NULL solo los ven owner y admin. | Un cajero deja de ver registros sin sucursal. |
+| P3 | `TracksBranch` falla cerrado: crear una venta, caja, gasto, compra, pedido, movimiento, lote o conteo sin sucursal resuelta lanza error. Owner y admin deben elegir sucursal antes de operar; jobs y CLI pasan la sucursal explícita. | Ninguna operación queda sin atribuir. |
+| P4 | `Product` sin `ScopedByBranch` ni `TracksBranch`: catálogo único por empresa. La existencia por sucursal sale de `ProductBatch` e `InventoryMovement`; `products.stock` queda como total consolidado y el POS muestra la existencia de su sucursal. | Precio y producto comunes; stock separado. |
+| P5 | Sin "fondo común": `product_batches.branch_id` obligatorio para lotes nuevos; la venta solo descuenta de su sucursal. | Una venta puede fallar por falta de stock local aunque otra sucursal tenga existencias; se resuelve con transferencias. |
+| P6 | Scope por sucursal en los hijos: `Receivable` y `ReceivablePayment` (columna `branch_id` copiada de la venta, migración aditiva), `CashSessionMovement` y devoluciones (por el padre), `StockTransfer` (visible en origen y destino). | Cuentas por cobrar y cobros quedan en la sucursal de la venta. |
+| P7 | La contabilidad sigue consolidada por empresa y solo para owner y admin (ya cumple). | Sin cambio. |
+| P8 | Pruebas en CI: cajero de A1 no ve NULL ni datos de A2 (venta, caja, CxC, devolución, lote); catálogo visible en A1 y A2; stock separado; owner ve el consolidado; crear sin sucursal falla; empresa B sigue sin acceso a A. | Evita regresiones. |
+
+Decisiones del responsable (2026-12-01), con la propuesta autorizada para implementarse en una rama con PR, sin fusionar:
+
+1. **Rol `accountant`:** ve el consolidado de toda la empresa en **solo lectura**.
+2. **Supervisor o manager:** solo owner y admin ven el consolidado. Supervisor y manager quedan limitados a su sucursal asignada; sin sucursal asignada, se les niega el acceso (falla cerrado).
+3. **Venta sin stock local:** se bloquea (P5).
+
+Esfuerzo estimado: de 2 a 3 días de desarrollo, más CI. Se hace en una rama con PR y CI 5/5; nada se fusiona sin tu autorización.
+
+## Estado de la implementación (PR-A, PR #3)
+
+| Cambio | Archivos | Resuelve |
+|---|---|---|
+| `BranchScope` sin `OR branch_id IS NULL`; solo el catálogo (`Product::branchlessRecordsAreShared()`) conserva los NULL como compartidos | `app/Scopes/BranchScope.php`, `app/Models/Product.php` | G1 |
+| Aislamiento siempre activo (se ignora la feature `strict_branch_scope`); consolidado solo para owner, master, admin sin sucursal asignada y accountant (solo lectura); un rol de sucursal sin sucursal asignada se deniega | `app/Services/BranchAccessContext.php`, `BranchAccessSnapshot.php`, `AuthContextResolver.php`, `app/Livewire/BranchSwitcher.php` | G2, decisiones 1 y 2 |
+| Creación fallo-cerrado: sin sucursal resuelta y con varias activas se rechaza; con una sola se atribuye a ella; el personal de una sucursal no registra operaciones en otra; el accountant no crea | `app/Traits/TracksBranch.php` | G1, G2 (P3) |
+| Políticas: solo lectura para accountant; escritura sobre registros de otra sucursal o NULL → 404 | `app/Policies/TenantPolicy.php` y políticas operativas | G1, G5 |
+| CxC visibles por la sucursal de su venta (`Receivable::visibleInCurrentBranch()`) en recurso, widgets y reportes; las CxC manuales quedan en el consolidado. No es global para no alterar las lecturas internas de integridad de crédito (`SaleCreditService`) | `app/Models/Receivable.php`, `ReceivableResource.php`, `Widgets/Receivables*.php`, `Pages/Reports.php`, `Pages/HardwareDashboard.php` | G5 (CxC) |
+| CxP sin sucursal: solo roles consolidados | `PayableResource.php` | G5 |
+| `SalesDaily` con scope de sucursal | `app/Models/SalesDaily.php` | G5 (reportes) |
+| Pruebas | `tests/Feature/S08BranchIsolationTest.php` (11 casos) y fixtures de pruebas existentes con sucursal asignada | P8 |
+
+Sin migraciones ni cambios de esquema. Sin cambios en cálculos de totales, ITBIS, crédito ni contabilidad.
+
+## Diseño propuesto para PR-B (requiere aprobación)
+
+Hoy la existencia es una columna global: `products.stock` y `product_variants.stock`. Solo los lotes (`product_batches.branch_id`) son por sucursal. 15 servicios leen `stock` (venta, cotización, POS, compras, conteos, alertas, reposición y analítica). El modelo actual aproxima la existencia por sucursal con «productos locales» (`products.branch_id`), lo que contradice el catálogo compartido.
+
+| # | Cambio | Impacto |
+|---|---|---|
+| B1 | Tabla nueva `branch_stocks` (`business_id`, `branch_id`, `product_id`, `product_variant_id` nullable, `quantity` decimal, único por combinación). Es la existencia autoritativa por sucursal. Migración aditiva; producción arranca vacía, sin backfill. | Esquema nuevo |
+| B2 | `InventoryService` es el único escritor: bloquea la fila (`lockForUpdate`) de la sucursal de la operación, valida y actualiza `branch_stocks`, `inventory_movements` y el total consolidado `products.stock`/`variants.stock` en la misma transacción. | Venta, devolución, compra, ajuste y conteo |
+| B3 | Venta y cotización validan la existencia de la sucursal de la venta; si no alcanza se bloquea (decisión 3). Lotes: FEFO solo con lotes de la sucursal; `product_batches.branch_id` obligatorio para lotes nuevos; sin «fondo común» NULL. | Una venta puede fallar aunque otra sucursal tenga stock |
+| B4 | Catálogo compartido: `Product` sin `ScopedByBranch` ni `TracksBranch`; `products.branch_id` queda en desuso. POS, búsqueda y alertas muestran la existencia de la sucursal activa; el consolidado muestra el total y el desglose. | Mismo producto y precio en todas las sucursales |
+| B5 | Transferencias entre sucursales (`StockTransfer` con `from_branch_id`/`to_branch_id`): salida y entrada atómicas, visibles en origen y destino; sin cambio de costo. | Reabastecimiento entre sucursales |
+| B6 | Conteos, alertas de mínimo, reposición y analítica (rotación, pronóstico, liquidación) por sucursal; el consolidado suma. | Corrige la agregación entre sucursales que hoy ve el supervisor |
+| B7 | Pruebas en CI: venta en A1 no descuenta A2; venta sin stock local bloqueada; transferencia conserva el total; concurrencia en la misma fila; consolidado = suma. | Evita regresiones |
+
+Riesgo: alto (lógica de inventario y venta). Esfuerzo: 3 a 5 días más CI. Mientras PR-B no se apruebe, un producto con `branch_id` sigue siendo «local» de su sucursal, y uno NULL es compartido con existencia común.

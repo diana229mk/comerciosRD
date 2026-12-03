@@ -1,0 +1,3 @@
+# Valores ficticios de pruebas (no son credenciales reales), revisados el 2026-12-01.
+cdc3b08610f87ca18ee84c272577d3a91e914547:.github/workflows/ci.yml:generic-api-key:44
+6266714003f4556e681a07b2cfb60da3bffbdb83:tests/deploy/production-guard-roles.sh:generic-api-key:14
