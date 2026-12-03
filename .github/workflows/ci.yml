@@ -19,6 +19,18 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Escaneo de secretos propio (historial completo): sigue vigente si el repositorio pasa a privado.
+      - name: gitleaks (historial completo, valores redactados)
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          /tmp/gitleaks git --redact --no-banner --exit-code 1 .
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
@@ -38,6 +50,8 @@ jobs:
           sh -n docker/production-guard.sh docker/entrypoint.sh
       - name: Production guard por roles
         run: sh tests/deploy/production-guard-roles.sh
+      - name: deploy-do.sh en modo registro (docker falso)
+        run: bash tests/deploy/deploy-do-registry.sh
       - name: Compose de producción renderiza y separa cuentas
         run: |
           d=$(mktemp -d)
@@ -161,6 +175,13 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: comercios-rd-php:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Trivy nginx (CRITICAL/HIGH con parche disponible)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: comercios-rd-nginx:ci
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '1'

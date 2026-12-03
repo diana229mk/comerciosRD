@@ -153,8 +153,29 @@ if [[ "$role" == "primary" ]]; then
   compose+=(--profile primary)
 fi
 
-echo "Construyendo imágenes ${COMERCIOS_IMAGE_TAG}."
-"${compose[@]}" build
+registry="${COMERCIOS_IMAGE_REGISTRY:-}"
+if [[ -n "$registry" ]]; then
+  # Modo registro: imágenes publicadas por .github/workflows/release-images.yml tras CI aprobado.
+  # El Droplet no compila; solo acepta imágenes cuya etiqueta de revisión coincide con este checkout.
+  revision="$(git -C "$ROOT_DIR" rev-parse HEAD)"
+  for name in comercios-rd-php comercios-rd-nginx; do
+    remote="${registry%/}/${name}:${COMERCIOS_IMAGE_TAG}"
+    echo "Descargando ${remote}."
+    if ! docker pull --quiet "$remote" > /dev/null; then
+      echo "No se pudo descargar ${remote}. ¿Publicó release-images este commit y hay docker login de solo lectura?" >&2
+      exit 1
+    fi
+    label="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$remote")"
+    if [[ "$label" != "$revision" ]]; then
+      echo "${remote} no corresponde a ${revision} (revision=${label:-vacía}). Despliegue abortado." >&2
+      exit 1
+    fi
+    docker tag "$remote" "${name}:${COMERCIOS_IMAGE_TAG}"
+  done
+else
+  echo "Construyendo imágenes ${COMERCIOS_IMAGE_TAG}."
+  "${compose[@]}" build
+fi
 
 echo "Preflight de seguridad."
 "${compose[@]}" run --rm --no-deps app php artisan security:preflight --strict

@@ -1,0 +1,92 @@
+# Publica imágenes inmutables en GHCR SOLO después de que CI apruebe un push a main.
+# Publicar NO es desplegar: ningún paso accede a servidores, secretos de DigitalOcean ni entornos.
+# En pull_request solo construye y escanea (sin login ni push) para validar este flujo antes del merge.
+name: Release images
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/release-images.yml
+      - Dockerfile
+      - docker/**
+      - deploy/nginx/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-images-${{ github.event.workflow_run.head_sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  images:
+    name: Construir, escanear y publicar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUBLISH: ${{ github.event_name == 'workflow_run' }}
+      REVISION: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - name: Etiquetas
+        id: meta
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          owner="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          tag="$(git rev-parse --short=12 HEAD)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "php=ghcr.io/$owner/comercios-rd-php:$tag" >> "$GITHUB_OUTPUT"
+          echo "nginx=ghcr.io/$owner/comercios-rd-nginx:$tag" >> "$GITHUB_OUTPUT"
+      - name: Build app y web
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          labels=(--label "org.opencontainers.image.revision=$REVISION" --label "org.opencontainers.image.source=$SOURCE")
+          docker build --pull --target app "${labels[@]}" -t "${{ steps.meta.outputs.php }}" .
+          docker build --target web "${labels[@]}" -t "${{ steps.meta.outputs.nginx }}" .
+          docker run --rm "${{ steps.meta.outputs.nginx }}" nginx -t
+      - name: Trivy app (CRITICAL/HIGH con parche disponible)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.php }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Trivy nginx (CRITICAL/HIGH con parche disponible)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.nginx }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Publicar en GHCR (solo main tras CI aprobado; nunca latest)
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for ref in "${{ steps.meta.outputs.php }}" "${{ steps.meta.outputs.nginx }}"; do
+            if docker manifest inspect "$ref" > /dev/null 2>&1; then
+              echo "::error::$ref ya existe; las etiquetas son inmutables"; exit 1
+            fi
+          done
+          docker push "${{ steps.meta.outputs.php }}"
+          docker push "${{ steps.meta.outputs.nginx }}"
+          docker logout ghcr.io
+          echo "Publicadas: ${{ steps.meta.outputs.php }} ${{ steps.meta.outputs.nginx }}" >> "$GITHUB_STEP_SUMMARY"
