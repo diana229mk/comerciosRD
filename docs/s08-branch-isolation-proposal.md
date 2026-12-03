@@ -90,6 +90,6 @@ Riesgo: alto (lógica de inventario y venta). Mientras el PR #4 no se fusione, `
 | B4 | `Product` sin `ScopedByBranch` ni `TracksBranch`; columna y acción «Ajustar» con la existencia de la sucursal activa. | Hecho |
 | B5 | `TransferService::transferBetweenBranches()` y acción «Transferir a sucursal»: salida y entrada atómicas, solo perfiles consolidados con escritura, misma empresa, sucursales activas; productos con lotes excluidos (se transfieren por compra/ajuste de lote). | Hecho |
 | B6 | Conteos por sucursal (`branch_stocks` o lotes locales). Alertas de mínimo, reposición y analítica siguen usando el total consolidado. | Parcial: el resto queda POSPONIBLE (informativo, no altera saldos) |
-| B7 | `tests/Feature/S08BranchStockTest.php` (6 casos) y fixtures adaptadas. | CI del PR #4 |
+| B7 | `tests/Feature/S08BranchStockTest.php` (6 casos) y fixtures adaptadas. | Hecho: CI run `47033393732` 5/5 PASS |
 
 Sin cambios en precios, ITBIS, crédito ni contabilidad: ningún observador contable reacciona a `InventoryMovement`. Corrección incidental: `Business::ensureMainBranch()` dejaba el contexto de tenant enlazado; ahora usa `TenantContext::run()`.
