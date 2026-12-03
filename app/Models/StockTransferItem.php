@@ -12,7 +12,7 @@ class StockTransferItem extends Model
     use BelongsToBusiness, HasUuids;
 
     protected $fillable = [
-        'stock_transfer_id', 'product_id', 'quantity', 'received_quantity', 'notes',
+        'stock_transfer_id', 'product_id', 'variant_id', 'quantity', 'received_quantity', 'notes',
     ];
 
     protected $casts = [

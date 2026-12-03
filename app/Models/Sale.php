@@ -242,9 +242,12 @@ class Sale extends Model
 
             $stockKey = (string) ($variant?->id ?? $product->getKey());
             if (! isset($needed[$stockKey])) {
-                $stock = $variant
-                    ? (float) $variant->stock
-                    : (float) Product::withoutBusinessScope()->whereKey($product->getKey())->value('stock');
+                // S-08 PR-B: existencia de la sucursal de la venta.
+                $fresh = Product::withoutBusinessScope()->whereKey($product->getKey())->first() ?? $product;
+                $stock = $fresh->sellableStockInBranch(
+                    $this->branch_id ?? InventoryMovement::resolveOperationalBranchId($this),
+                    $variant?->id,
+                );
 
                 $needed[$stockKey] = [
                     'name' => (string) ($variant ? $product->name.' · '.$variant->label() : $product->name),

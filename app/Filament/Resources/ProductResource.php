@@ -403,13 +403,15 @@ class ProductResource extends Resource
                             ->visible(fn (Get $get): bool => (bool) $get('track_stock'))
                             ->columnSpanFull(),
 
+                        // S-08 PR-B: solo al crear (existencia inicial de la sucursal
+                        // activa). Después se usa "Ajustar Stock" o transferencias.
                         Forms\Components\TextInput::make('stock')
-                            ->label('Stock actual')
+                            ->label('Stock inicial (sucursal actual)')
                             ->numeric()
                             ->default(0)
                             ->minValue(0)
-                            ->helperText('También puedes ajustar stock desde la tabla sin editar todo el producto')
-                            ->visible(fn (Get $get): bool => (bool) $get('track_stock')),
+                            ->helperText('Luego ajusta el stock desde la tabla (Ajustar Stock / Transferir a sucursal).')
+                            ->visible(fn (Get $get, string $operation): bool => (bool) $get('track_stock') && $operation === 'create'),
 
                         Forms\Components\TextInput::make('min_stock')
                             ->label('Stock mínimo (alerta)')
@@ -540,17 +542,18 @@ class ProductResource extends Resource
 
                 Tables\Columns\TextColumn::make('stock')
                     ->label('Stock Actual')
+                    ->tooltip('Existencia de la sucursal activa; total consolidado en la vista de casa matriz.')
                     ->sortable()
                     ->weight('bold')
                     ->formatStateUsing(fn (Product $record): string => $record->track_stock
-                        ? number_format((float) $record->stock, 0).' '.($record->unit ?? '')
+                        ? number_format($record->stockInBranch(), 0).' '.($record->unit ?? '')
                         : 'N/A'
                     )
                     ->color(function (Product $record): string {
                         if (! $record->track_stock) {
                             return 'gray';
                         }
-                        $stock = (float) $record->stock;
+                        $stock = $record->stockInBranch();
                         $min = (float) $record->min_stock;
                         if ($stock <= 0) {
                             return 'danger'; // agotado
@@ -565,7 +568,7 @@ class ProductResource extends Resource
                         if (! $record->track_stock) {
                             return null;
                         }
-                        $stock = (float) $record->stock;
+                        $stock = $record->stockInBranch();
                         $min = (float) $record->min_stock;
                         if ($stock <= 0) {
                             return 'heroicon-m-x-circle';
@@ -753,7 +756,7 @@ class ProductResource extends Resource
                     ->modalSubmitActionLabel('Confirmar ajuste')
                     // Precarga stock/unidad en el form (evita fallos al inyectar $record en Placeholders)
                     ->fillForm(fn (Product $record): array => [
-                        'current_stock' => (float) $record->stock,
+                        'current_stock' => $record->stockInBranch(),
                         'unit_label' => (string) ($record->unit ?: 'unidad'),
                         'type' => InventoryMovementType::AdjustmentIn->value,
                         'quantity' => null,
@@ -842,7 +845,7 @@ class ProductResource extends Resource
                         try {
                             $type = (string) $data['type'];
                             $quantity = (float) $data['quantity'];
-                            $before = (float) $record->stock;
+                            $before = $record->stockInBranch();
 
                             if ($type === InventoryMovementType::AdjustmentOut->value && $quantity > $before) {
                                 Notification::make()
@@ -872,7 +875,7 @@ class ProductResource extends Resource
                                 ->body(
                                     $record->name.': '
                                     .number_format($before, 3).' → '
-                                    .number_format((float) $record->stock, 3).' '.$record->unit
+                                    .number_format($record->stockInBranch(), 3).' '.$record->unit
                                     .' ('.$movement->type->label().')'
                                 )
                                 ->success()
@@ -880,6 +883,57 @@ class ProductResource extends Resource
                         } catch (\Throwable $e) {
                             Notification::make()
                                 ->title('No se pudo ajustar el stock')
+                                ->body($e->getMessage())
+                                ->danger()
+                                ->send();
+                        }
+                    }),
+
+                // S-08 PR-B: mover existencias entre sucursales de la empresa.
+                Tables\Actions\Action::make('transferir_sucursal')
+                    ->label('Transferir a sucursal')
+                    ->icon('heroicon-o-arrows-right-left')
+                    ->color('gray')
+                    ->visible(fn (Product $record): bool => self::canTransferBetweenBranches($record))
+                    ->modalHeading('Transferir existencias entre sucursales')
+                    ->modalDescription(fn (Product $record): string => 'Producto: '.$record->name)
+                    ->form(fn (Product $record): array => [
+                        Forms\Components\Select::make('from_branch_id')
+                            ->label('Desde')
+                            ->options(fn () => self::branchStockOptions($record))
+                            ->required()
+                            ->live(),
+                        Forms\Components\Select::make('to_branch_id')
+                            ->label('Hacia')
+                            ->options(fn (Forms\Get $get) => collect(self::branchStockOptions($record))
+                                ->except([(string) $get('from_branch_id')])
+                                ->all())
+                            ->required(),
+                        Forms\Components\TextInput::make('quantity')
+                            ->label('Cantidad')
+                            ->numeric()
+                            ->minValue(0.001)
+                            ->required(),
+                        Forms\Components\Textarea::make('notes')->label('Notas')->rows(2),
+                    ])
+                    ->action(function (Product $record, array $data): void {
+                        try {
+                            $business = \App\Models\Business::withoutGlobalScopes()->findOrFail($record->business_id);
+                            $transfer = app(\App\Services\TransferService::class)->transferBetweenBranches(
+                                business: $business,
+                                fromBranchId: (string) $data['from_branch_id'],
+                                toBranchId: (string) $data['to_branch_id'],
+                                items: [['product_id' => (string) $record->id, 'quantity' => (float) $data['quantity']]],
+                                notes: $data['notes'] ?? null,
+                            );
+
+                            Notification::make()
+                                ->title('Transferencia '.$transfer->code.' registrada')
+                                ->success()
+                                ->send();
+                        } catch (\Throwable $e) {
+                            Notification::make()
+                                ->title('No se pudo transferir')
                                 ->body($e->getMessage())
                                 ->danger()
                                 ->send();
@@ -987,4 +1041,36 @@ class ProductResource extends Resource
         return auth()->user()?->hasRoleInBusiness(['owner', 'admin']) ?? false;
     }
 
+    /** S-08 PR-B: solo perfiles con vista consolidada y empresas con 2+ sucursales. */
+    protected static function canTransferBetweenBranches(Product $record): bool
+    {
+        $user = auth()->user();
+        if (! $user instanceof \App\Models\User || ! $record->track_stock || $record->usesBatches()) {
+            return false;
+        }
+
+        $snapshot = app(\App\Services\BranchAccessContext::class)->resolveFor($user, (string) $record->business_id);
+        if ($snapshot->readOnly || ! $snapshot->canSwitchBranches) {
+            return false;
+        }
+
+        return \App\Models\Branch::withoutGlobalScopes()
+            ->where('business_id', $record->business_id)
+            ->where('is_active', true)
+            ->count() > 1;
+    }
+
+    /** @return array<string, string> sucursal => "Nombre (existencia)" */
+    protected static function branchStockOptions(Product $record): array
+    {
+        $branches = \App\Models\Branch::withoutGlobalScopes()
+            ->where('business_id', $record->business_id)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->pluck('name', 'id');
+
+        return $branches->mapWithKeys(fn ($name, $id) => [
+            (string) $id => $name.' ('.number_format($record->stockInBranch((string) $id), 3).')',
+        ])->all();
+    }
 }

@@ -4,8 +4,7 @@ namespace App\Models;
 
 use App\Enums\InventoryBehavior;
 use App\Traits\BelongsToBusiness;
-use App\Traits\ScopedByBranch;
-use App\Traits\TracksBranch;
+use App\Services\BranchStockLedger;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,25 +17,20 @@ use Illuminate\Support\Facades\Storage;
 /**
  * Producto aislado por tenant (business_id vía BelongsToBusiness).
  * Nunca se consulta sin Global Scope.
+ *
+ * S-08 PR-B: el catálogo es común a todas las sucursales de la empresa.
+ * `stock` es el total consolidado; la existencia de cada sucursal está en
+ * branch_stocks (ver stockInBranch()).
  */
 class Product extends Model
 {
     use BelongsToBusiness;
     use HasFactory;
     use HasUuids;
-    use ScopedByBranch;
     use SoftDeletes;
-    use TracksBranch;
 
-    /**
-     * S-08 (transitorio hasta la existencia por sucursal, PR-B): un producto
-     * sin sucursal es catálogo común visible en todas las sucursales; uno con
-     * sucursal es local y su `stock` es la existencia de ese local.
-     */
-    public function branchlessRecordsAreShared(): bool
-    {
-        return true;
-    }
+    /** @var array<string, float> */
+    private array $branchStockCache = [];
 
     protected $fillable = [
         // business_id: lo inyecta el trait (NO fillable — anti mass-assignment)
@@ -252,6 +246,13 @@ class Product extends Model
     /**
      * Sincroniza el campo cacheado `stock` con la suma de movimientos.
      */
+    public function refresh()
+    {
+        $this->branchStockCache = [];
+
+        return parent::refresh();
+    }
+
     public function refreshStockFromMovements(): float
     {
         $stock = $this->current_stock;
@@ -532,6 +533,113 @@ class Product extends Model
                 $p->requires_prescription = true;
             }
         });
+
+        // S-08 PR-B: stock fijado sin movimiento (alta con stock inicial,
+        // importación, edición directa) = saldo de apertura de la sucursal
+        // operativa. Los escritores con movimiento usan saveQuietly().
+        static::created(function (Product $p): void {
+            static::applyOpeningStock($p, (float) $p->stock, null);
+        });
+
+        static::updated(function (Product $p): void {
+            if ($p->wasChanged('stock')) {
+                static::applyOpeningStock($p, (float) $p->stock - (float) $p->getOriginal('stock'), null);
+            }
+        });
+    }
+
+    /** @internal Usado también por ProductVariant. */
+    public static function applyOpeningStock(Model $owner, float $delta, ?string $variantId): void
+    {
+        if (abs($delta) < 0.0005 || ! $owner->getAttribute('business_id')) {
+            return;
+        }
+
+        $productId = $variantId === null ? (string) $owner->getKey() : (string) $owner->getAttribute('product_id');
+
+        app(BranchStockLedger::class)->apply(
+            businessId: (string) $owner->getAttribute('business_id'),
+            branchId: static::operationalBranchIdFor($owner),
+            productId: $productId,
+            variantId: $variantId,
+            delta: $delta,
+            enforceNonNegative: false,
+        );
+    }
+
+    /**
+     * Sucursal operativa del usuario/sesión; si es ambigua (consolidado con
+     * varias sucursales, jobs), la sucursal principal.
+     */
+    public static function operationalBranchIdFor(Model $model): string
+    {
+        $branchId = InventoryMovement::resolveOperationalBranchId($model);
+        if ($branchId !== null) {
+            return $branchId;
+        }
+
+        $business = Business::withoutGlobalScopes()->findOrFail($model->getAttribute('business_id'));
+
+        return (string) $business->ensureMainBranch()->getKey();
+    }
+
+    /**
+     * Existencia en una sucursal (por defecto la operativa actual). Sin
+     * sucursal resoluble (vista consolidada) devuelve el total.
+     */
+    public function stockInBranch(?string $branchId = null, ?string $variantId = null): float
+    {
+        $cacheKey = ($branchId ?? '@current').'|'.($variantId ?? '');
+        if (array_key_exists($cacheKey, $this->branchStockCache)) {
+            return $this->branchStockCache[$cacheKey];
+        }
+
+        return $this->branchStockCache[$cacheKey] = $this->computeStockInBranch($branchId, $variantId);
+    }
+
+    /** Invalida la caché de stockInBranch() (p. ej. tras un ajuste). */
+    public function forgetBranchStock(): static
+    {
+        $this->branchStockCache = [];
+
+        return $this;
+    }
+
+    private function computeStockInBranch(?string $branchId, ?string $variantId): float
+    {
+        $branchId ??= InventoryMovement::resolveOperationalBranchId($this);
+        if ($branchId === null) {
+            if ($variantId !== null) {
+                return (float) ProductVariant::withoutGlobalScopes()->whereKey($variantId)->value('stock');
+            }
+
+            return (float) $this->stock;
+        }
+
+        return app(BranchStockLedger::class)->quantity($branchId, (string) $this->getKey(), $variantId);
+    }
+
+    /** Disponible para vender en la sucursal operativa actual. */
+    public function sellableStockHere(?string $variantId = null): float
+    {
+        return $this->sellableStockInBranch(InventoryMovement::resolveOperationalBranchId($this), $variantId);
+    }
+
+    /**
+     * Disponible para vender en la sucursal: mínimo entre la existencia
+     * local y el total consolidado.
+     */
+    public function sellableStockInBranch(?string $branchId, ?string $variantId = null): float
+    {
+        $total = $variantId !== null
+            ? (float) ProductVariant::withoutGlobalScopes()->whereKey($variantId)->value('stock')
+            : (float) $this->stock;
+
+        if ($branchId === null) {
+            return $total;
+        }
+
+        return min($total, app(BranchStockLedger::class)->quantity($branchId, (string) $this->getKey(), $variantId));
     }
 
     // ---- Ferretería ----

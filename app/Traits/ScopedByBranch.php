@@ -9,8 +9,9 @@ use App\Scopes\BranchScope;
  * activo). Ver App\Scopes\BranchScope para las reglas.
  *
  * Modelos: Sale, Order, CashSession, Expense, Purchase, InventoryMovement,
- * ProductBatch, StockCount, StockCountItem, SalesDaily y Product (los
- * productos sin sucursal son catálogo común).
+ * ProductBatch, StockCount, StockCountItem, SalesDaily y BranchStock.
+ * El catálogo (Product, categorías, clientes, proveedores) es común a la
+ * empresa (S-08 PR-B).
  */
 trait ScopedByBranch
 {

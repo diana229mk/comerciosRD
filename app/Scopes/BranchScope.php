@@ -21,7 +21,8 @@ use Illuminate\Support\Facades\Session;
  * el consolidado.
  *
  * Los registros con branch_id NULL NO se comparten: solo aparecen en la
- * vista consolidada. Excepción: el catálogo común (Product sin sucursal).
+ * vista consolidada. El catálogo (Product) no usa este scope: es común a la
+ * empresa y su existencia por sucursal está en branch_stocks (S-08 PR-B).
  *
  * La resolución (business, pivot, rol) se lee de BranchAccessContext
  * (cache request-scoped).
@@ -47,7 +48,7 @@ final class BranchScope implements Scope
         $builder->where($column, $branchId);
     }
 
-    /** Catálogo común (Product): los registros sin sucursal se comparten. */
+    /** Opt-in (hoy sin uso): modelos cuyos registros sin sucursal se comparten. */
     public static function sharesBranchlessRecords(Model $model): bool
     {
         return method_exists($model, 'branchlessRecordsAreShared') && $model->branchlessRecordsAreShared();

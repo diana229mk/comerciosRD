@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\Auth;
  *  4) Si el negocio tiene una sola sucursal activa, esa; si no tiene
  *     ninguna, se crea la "Principal" (toda empresa tiene una).
  *  5) Varias sucursales y ninguna elegida → error: no se crean operaciones
- *     sin sucursal. Excepción: el catálogo común (Product) queda sin sucursal.
+ *     sin sucursal.
  *
  * El perfil de solo lectura (contable consolidado) no puede crear operaciones.
  * branch_id es inmutable al editar.
@@ -55,7 +55,7 @@ trait TracksBranch
             $branchId = static::resolveCurrentBranchId($model)
                 ?? $snapshot?->effectiveBranchId();
 
-            // Catálogo común: sin sucursal elegida, el producto es de todas.
+            // Opt-in de registros compartidos sin sucursal (hoy sin uso).
             if ($branchId === null && BranchScope::sharesBranchlessRecords($model)) {
                 return;
             }
@@ -84,6 +84,18 @@ trait TracksBranch
     public function branch(): BelongsTo
     {
         return $this->belongsTo(Branch::class);
+    }
+
+    /**
+     * S-08 PR-B — Sucursal operativa para un modelo sin branch_id propio
+     * (p. ej. el catálogo): sesión → sucursal del usuario → única activa.
+     * Null si es ambigua.
+     */
+    public static function resolveOperationalBranchId(Model $model): ?string
+    {
+        return static::resolveCurrentBranchId($model)
+            ?? static::branchSnapshotFor($model)?->effectiveBranchId()
+            ?? static::resolveSoleBranchId($model);
     }
 
     /**

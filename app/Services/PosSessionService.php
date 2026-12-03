@@ -140,7 +140,7 @@ class PosSessionService
                             'sku' => $v->sku,
                             'barcode' => $v->barcode,
                             'price' => (float) ($v->price ?? $byId->price),
-                            'stock' => (float) ($v->stock ?? 0),
+                            'stock' => $byId->sellableStockHere((string) $v->id),
                             'attributes' => $v->attributes ?? [],
                         ])->values()->all();
 
@@ -152,8 +152,8 @@ class PosSessionService
                             'variants' => $options,
                         ];
                     }
-                    if ($byId->shouldDeductStockOnSale() && (float) $byId->stock < 1) {
-                        return $this->stockError($byId, (float) $byId->stock);
+                    if ($byId->shouldDeductStockOnSale() && $byId->sellableStockHere() < 1) {
+                        return $this->stockError($byId, $byId->sellableStockHere());
                     }
 
                     return [
@@ -209,7 +209,7 @@ class PosSessionService
                     'sku' => $v->sku,
                     'barcode' => $v->barcode,
                     'price' => (float) ($v->price ?? $product->price),
-                    'stock' => (float) ($v->stock ?? 0),
+                    'stock' => $product->sellableStockHere((string) $v->id),
                     'attributes' => $v->attributes ?? [],
                 ])->values()->all();
 
@@ -227,8 +227,8 @@ class PosSessionService
                 return $blocked;
             }
 
-            if ($product->shouldDeductStockOnSale() && (float) $product->stock < 1) {
-                return $this->stockError($product, (float) $product->stock);
+            if ($product->shouldDeductStockOnSale() && $product->sellableStockHere() < 1) {
+                return $this->stockError($product, $product->sellableStockHere());
             }
 
             return [
@@ -552,7 +552,7 @@ class PosSessionService
                 'name' => $p->name,
                 'oem_code' => $p->oem_code,
                 'price' => (float) $p->price,
-                'stock' => (float) $p->stock,
+                'stock' => $p->sellableStockHere(),
                 'bin_location' => $p->bin_location,
             ])->values()->all();
     }
@@ -588,7 +588,7 @@ class PosSessionService
             'price' => (float) $product->price,
             'cost' => (float) ($product->cost ?? 0),
             'qty' => 1,
-            'stock' => (float) $product->stock,
+            'stock' => $product->sellableStockHere(),
             'barcode' => $product->barcode,
             'track_stock' => (bool) $product->track_stock,
             'deduct_on_sale' => $product->shouldDeductStockOnSale(),
@@ -601,7 +601,7 @@ class PosSessionService
      */
     protected function variantLine(Product $product, ProductVariant $variant): array
     {
-        if ($product->shouldDeductStockOnSale() && $variant->stock !== null && (float) $variant->stock <= 0) {
+        if ($product->shouldDeductStockOnSale() && $product->sellableStockHere((string) $variant->id) <= 0) {
             return [
                 'ok' => false,
                 'action' => 'blocked',
@@ -629,7 +629,7 @@ class PosSessionService
                 'price' => (float) ($variant->price ?? $product->price),
                 'cost' => (float) ($variant->cost ?? $product->cost ?? 0),
                 'qty' => 1,
-                'stock' => (float) ($variant->stock ?? $product->stock),
+                'stock' => $product->sellableStockHere((string) $variant->id),
                 'tax_included' => $product->priceIncludesTax(),
                 'barcode' => $variant->barcode ?: $product->barcode,
                 'track_stock' => true,

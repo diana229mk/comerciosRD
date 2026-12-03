@@ -10,6 +10,8 @@ enum InventoryMovementType: string
     case AdjustmentOut = 'adjustment_out';
     case ReturnIn = 'return_in';
     case ReturnOut = 'return_out';
+    case TransferIn = 'transfer_in';
+    case TransferOut = 'transfer_out';
 
     public function label(): string
     {
@@ -20,14 +22,16 @@ enum InventoryMovementType: string
             self::AdjustmentOut => 'Ajuste de salida',
             self::ReturnIn => 'Devolución de cliente',
             self::ReturnOut => 'Devolución a proveedor',
+            self::TransferIn => 'Transferencia recibida',
+            self::TransferOut => 'Transferencia enviada',
         };
     }
 
     public function color(): string
     {
         return match ($this) {
-            self::Purchase, self::AdjustmentIn, self::ReturnIn => 'success',
-            self::Sale, self::AdjustmentOut, self::ReturnOut => 'danger',
+            self::Purchase, self::AdjustmentIn, self::ReturnIn, self::TransferIn => 'success',
+            self::Sale, self::AdjustmentOut, self::ReturnOut, self::TransferOut => 'danger',
         };
     }
 
@@ -40,6 +44,7 @@ enum InventoryMovementType: string
             self::Purchase,
             self::AdjustmentIn,
             self::ReturnIn,
+            self::TransferIn,
         ], true);
     }
 

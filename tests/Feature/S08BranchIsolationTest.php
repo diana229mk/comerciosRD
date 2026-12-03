@@ -210,27 +210,23 @@ class S08BranchIsolationTest extends TestCase
         $this->assertNotNull($business->id);
     }
 
-    public function test_shared_catalog_is_visible_in_every_branch_and_local_products_stay_local(): void
+    public function test_catalog_is_shared_by_every_branch_of_the_company(): void
     {
         ['business' => $business, 'a1' => $a1, 'a2' => $a2] = $this->company();
-        foreach ([[null, 'S08-SHARED'], [$a2, 'S08-LOCAL-A2']] as [$branch, $sku]) {
-            Product::withoutEvents(fn () => Product::withoutBusinessScope()->forceCreate([
-                'business_id' => $business->id,
-                'branch_id' => $branch?->id,
-                'name' => $sku,
-                'sku' => $sku,
-                'price' => 10,
-                'cost' => 5,
-                'stock' => 1,
-                'is_active' => true,
-            ]));
+        Product::withoutEvents(fn () => Product::withoutBusinessScope()->forceCreate([
+            'business_id' => $business->id,
+            'name' => 'S08-SHARED',
+            'sku' => 'S08-SHARED',
+            'price' => 10,
+            'cost' => 5,
+            'stock' => 1,
+            'is_active' => true,
+        ]));
+
+        foreach ([$a1, $a2] as $branch) {
+            $this->actAs($this->member($business, 'cashier', $branch), $business, $branch);
+            $this->assertSame(['S08-SHARED'], Product::query()->pluck('sku')->all());
         }
-
-        $this->actAs($this->member($business, 'cashier', $a1), $business, $a1);
-        $this->assertSame(['S08-SHARED'], Product::query()->pluck('sku')->all());
-
-        $this->actAs($this->member($business, 'cashier', $a2), $business, $a2);
-        $this->assertEqualsCanonicalizing(['S08-SHARED', 'S08-LOCAL-A2'], Product::query()->pluck('sku')->all());
     }
 
     public function test_receivables_follow_the_branch_of_their_sale(): void

@@ -69,10 +69,7 @@ class StockCountService
                 ->where('business_id', $businessId)
                 ->where('is_active', true);
 
-            $productsQuery->where(function ($query) use ($branchId): void {
-                $query->where('branch_id', $branchId)
-                    ->orWhereNull('branch_id');
-            });
+            // S-08 PR-B: catálogo común; se cuenta la existencia de la sucursal.
 
             if ($scope === StockCount::SCOPE_CATEGORY && $categoryIds) {
                 $productsQuery->whereIn('category_id', $categoryIds);
@@ -114,7 +111,7 @@ class StockCountService
                             'stock_count_id' => $count->id,
                             'product_id' => $product->id,
                             'batch_id' => null,
-                            'expected_quantity' => (float) $product->stock,
+                            'expected_quantity' => $product->stockInBranch($count->branch_id),
                             'unit_cost' => (float) $product->cost,
                         ]);
                         $item->business_id = $count->business_id;
@@ -211,16 +208,12 @@ class StockCountService
                 /** @var Product $product */
                 $product = Product::withoutBusinessScope()
                     ->where('business_id', $count->business_id)
-                    ->where(function ($query) use ($count): void {
-                        $query->where('branch_id', $count->branch_id)
-                            ->orWhereNull('branch_id');
-                    })
                     ->whereKey($item->product_id)
                     ->lockForUpdate()
                     ->first();
 
                 if (! $product) {
-                    throw new RuntimeException('El producto no pertenece al negocio y sucursal del conteo.');
+                    throw new RuntimeException('El producto no pertenece al negocio del conteo.');
                 }
 
                 if (! $item->batch_id && ! $this->canCountUnbatchedStock($product, $count->branch_id)) {
@@ -330,8 +323,8 @@ class StockCountService
 
     private function canCountUnbatchedStock(Product $product, string $branchId): bool
     {
-        return (string) $product->branch_id === $branchId
-            && ! ProductBatch::withoutBusinessScope()
+        // S-08 PR-B: sin lotes, el saldo verificable es branch_stocks de la sucursal.
+        return ! ProductBatch::withoutBusinessScope()
                 ->withoutGlobalScope(BranchScope::class)
                 ->where('business_id', $product->business_id)
                 ->where('product_id', $product->id)
