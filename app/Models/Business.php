@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\BusinessType;
 use App\Services\AccountingService;
+use App\Support\TenantContext;
 use Filament\Models\Contracts\HasAvatar;
 use Filament\Models\Contracts\HasCurrentTenantLabel;
 use Filament\Models\Contracts\HasName;
@@ -462,18 +463,14 @@ class Business extends Model implements HasName, HasAvatar, HasCurrentTenantLabe
      */
     public function ensureMainBranch(): Branch
     {
-        $existing = $this->mainBranch();
-        if ($existing instanceof Branch) {
-            return $existing;
-        }
+        // Contexto explícito del propio negocio, restaurado al salir: no deja
+        // este tenant ligado ni falla con un usuario autenticado sin tenant.
+        return TenantContext::run((string) $this->getKey(), function (): Branch {
+            $existing = $this->mainBranch();
+            if ($existing instanceof Branch) {
+                return $existing;
+            }
 
-        $previousId = app()->bound('currentBusinessId') ? app('currentBusinessId') : null;
-        $previousBiz = app()->bound('currentBusiness') ? app('currentBusiness') : null;
-
-        app()->instance('currentBusinessId', (string) $this->getKey());
-        app()->instance('currentBusiness', $this);
-
-        try {
             $codeTaken = $this->branches()->where('code', 'PRIN')->exists();
 
             $branch = new Branch;
@@ -489,14 +486,7 @@ class Business extends Model implements HasName, HasAvatar, HasCurrentTenantLabe
             $branch->save();
 
             return $branch;
-        } finally {
-            if ($previousId !== null) {
-                app()->instance('currentBusinessId', $previousId);
-            }
-            if ($previousBiz instanceof self) {
-                app()->instance('currentBusiness', $previousBiz);
-            }
-        }
+        });
     }
 
     // ==================== FILAMENT INTERFACES ====================

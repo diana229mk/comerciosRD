@@ -368,7 +368,7 @@ class BranchAdminScopeTest extends TestCase
 
     #[DataProvider('branchStockCountBalances')]
     public function test_stock_counts_only_adjust_stock_with_a_verifiable_branch_balance(
-        bool $sharedProduct,
+        bool $localBalance,
         ?string $batchBranch,
         bool $canCount,
     ): void {
@@ -389,7 +389,6 @@ class BranchAdminScopeTest extends TestCase
 
         $product = Product::withoutEvents(fn () => Product::withoutBusinessScope()->forceCreate([
             'business_id' => $business->id,
-            'branch_id' => $sharedProduct ? null : $main->id,
             'name' => 'Producto de conteo',
             'sku' => 'SKU-BRANCH-BALANCE',
             'price' => 20,
@@ -414,6 +413,12 @@ class BranchAdminScopeTest extends TestCase
                 'is_blocked' => false,
             ]),
         );
+        if ($localBalance) {
+            // S-08 PR-B: el saldo verificable de la sucursal vive en branch_stocks.
+            app(\App\Services\BranchStockLedger::class)->apply(
+                (string) $business->id, (string) $main->id, (string) $product->id, null, 5, false,
+            );
+        }
 
         $service = app(StockCountService::class);
         $count = $service->open((string) $business->id);
@@ -471,13 +476,12 @@ class BranchAdminScopeTest extends TestCase
     public static function branchStockCountBalances(): array
     {
         return [
-            'shared product with only foreign batches' => [true, 'other', false],
-            'local product with only foreign batches' => [false, 'other', false],
-            'shared product without a local balance' => [true, null, false],
-            'local product without batches' => [false, null, true],
-            'shared product with a local batch' => [true, 'local', true],
-            'shared product with an unassigned batch' => [true, 'common', false],
-            'local product with an unassigned batch' => [false, 'common', false],
+            'only foreign batches' => [false, 'other', false],
+            'only foreign batches despite a local balance' => [true, 'other', false],
+            'local balance without batches' => [true, null, true],
+            'local batch with local balance' => [true, 'local', true],
+            'unassigned batch' => [false, 'common', false],
+            'unassigned batch despite a local balance' => [true, 'common', false],
         ];
     }
 
@@ -552,9 +556,7 @@ class BranchAdminScopeTest extends TestCase
             'product' => $product, 'mainBatch' => $mainBatch, 'otherBatch' => $otherBatch, 'count' => $count,
         ] = $this->stockCountScenario();
 
-        if ($reference === 'product branch') {
-            DB::table('products')->where('id', $product->id)->update(['branch_id' => $other->id]);
-        } elseif (in_array($reference, ['batch branch', 'batch NULL'], true)) {
+        if (in_array($reference, ['batch branch', 'batch NULL'], true)) {
             DB::table('product_batches')->where('id', $mainBatch->id)
                 ->update(['branch_id' => $reference === 'batch branch' ? $other->id : null]);
         } else {
@@ -597,7 +599,7 @@ class BranchAdminScopeTest extends TestCase
     public static function foreignStockCountReferences(): array
     {
         return array_map(fn (string $reference): array => [$reference], [
-            'product branch', 'product business', 'batch branch', 'batch NULL', 'batch business', 'batch product',
+            'product business', 'batch branch', 'batch NULL', 'batch business', 'batch product',
         ]);
     }
 
@@ -717,7 +719,7 @@ class BranchAdminScopeTest extends TestCase
             app(InventoryService::class)->consumeFromBatchesFefo($product, 1);
             $this->fail('Strict branch stock must reject FEFO without verified tenant context.');
         } catch (AuthorizationException $exception) {
-            $this->assertSame('No se pudo verificar el contexto de sucursal.', $exception->getMessage());
+            $this->assertSame('No se pudo verificar el negocio de la venta.', $exception->getMessage());
         }
 
         $this->assertSame(5.0, (float) $batch->fresh()->quantity);

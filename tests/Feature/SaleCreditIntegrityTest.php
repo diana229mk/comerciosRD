@@ -444,6 +444,11 @@ class SaleCreditIntegrityTest extends TestCase
         $fixture = $this->context();
         $first = Branch::create(['name' => 'Sucursal A', 'code' => 'F2A', 'is_active' => true]);
         $second = Branch::create(['name' => 'Sucursal B', 'code' => 'F2B', 'is_active' => true]);
+        // S-08 PR-B: la venta se hace en A; A necesita existencia propia.
+        app(\App\Services\BranchStockLedger::class)->apply(
+            (string) $fixture['business']->id, (string) $first->id, (string) $fixture['product']->id,
+            null, (float) $fixture['product']->fresh()->stock, false,
+        );
         session(['current_branch_id' => $first->id]);
         $sale = app(SaleService::class)->create($this->command($fixture));
         $this->assertSame((string) $first->id, (string) $sale->branch_id);

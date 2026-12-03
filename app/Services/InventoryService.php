@@ -594,8 +594,23 @@ class InventoryService
      */
     protected static function saleBranchId(Product $product, ?Model $sale): string
     {
-        $branchId = static::referenceBranchId($sale)
-            ?? InventoryMovement::resolveOperationalBranchId($product);
+        $branchId = static::referenceBranchId($sale);
+
+        if ($branchId === null) {
+            $user = auth()->user();
+            if ($user !== null) {
+                // Sin venta, el contexto del usuario debe ser el negocio del producto.
+                $contextBusinessId = session(AuthContextResolver::SESSION_BUSINESS_ID)
+                    ?: (app()->bound('currentBusinessId') ? app('currentBusinessId') : null)
+                    ?: $user->getAttribute('current_business_id');
+
+                if ((string) $contextBusinessId !== (string) $product->business_id) {
+                    throw new AuthorizationException('No se pudo verificar el negocio de la venta.');
+                }
+            }
+
+            $branchId = InventoryMovement::resolveOperationalBranchId($product);
+        }
 
         if ($branchId === null) {
             throw new AuthorizationException('Selecciona una sucursal antes de vender.');
