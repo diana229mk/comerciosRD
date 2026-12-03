@@ -4,11 +4,11 @@ Fuente única de seguimiento hacia producción. Complementa, sin repetir, a
 [PRODUCTION_READINESS_AUDIT.md](PRODUCTION_READINESS_AUDIT.md).
 
 - **Rama:** `main` (PR #1 fusionado el 2026-12-01, merge `c8effcb`; la rama de trabajo se conserva).
-- **Último commit integrado:** `9818d5f` (fusión del PR #3, 2026-12-03). PR #2 fusionado (`8352b54`), parche Laravel 12.75.0 por GHSA-8h64-cpq2-9h2g (`b2610a3`), PR #3 fusionado (`9818d5f`). CI de `main` PASS e imágenes publicadas (Release images run `47028475672`). S-08 PR-B en el PR #4 (`feat/s08-branch-stock`, borrador, sin fusionar).
+- **Último commit integrado:** `9818d5f` (fusión del PR #3, 2026-12-03). PR #2 fusionado (`8352b54`), parche Laravel 12.75.0 por GHSA-8h64-cpq2-9h2g (`b2610a3`), PR #3 fusionado (`9818d5f`). CI de `main` PASS e imágenes publicadas (Release images run `47028475672`). S-08 PR-B en el PR #4 (`feat/s08-branch-stock`, CI `47118406033` 5/5 PASS sobre `ecd4716`), fusión autorizada el 2026-12-03; el SHA de fusión y la publicación de imágenes se registran en el informe de cierre.
 - **Corte de este checklist:** 2026-12-03.
 - **Estrategia vigente (decisión del responsable, 2026-12-01):** los datos de `comercios_rd` son simulados y no se migran; producción arranca vacía; sin reconstrucciones locales mientras falte espacio; builds y pruebas en GitHub Actions (migraciones autorizadas solo en bases efímeras de CI); validación de infraestructura en staging de DigitalOcean; Pint pospuesto; e-CF desactivado.
 
-**Progreso:** 28 de 58 controles cerrados (PASS, HIST o N/A) = **48,3 %**; contando los PREP al 50 % = **60,3 %** (2026-12-03: P-09 y P-10 pasan a PASS). Base: las 57 filas de las fases 1–7 más S-14. Fórmula explícita desde esta revisión; los porcentajes anteriores (50,8 % y 53,2 %) usaban una base distinta y no son comparables.
+**Progreso:** 29 de 58 controles cerrados (PASS, HIST o N/A) = **50,0 %**; contando los PREP al 50 % = **62,1 %** (2026-12-03: P-09 y P-10 pasan a PASS; S-08 pasa a PASS). Base: las 57 filas de las fases 1–7 más S-14. Fórmula explícita desde esta revisión; los porcentajes anteriores (50,8 % y 53,2 %) usaban una base distinta y no son comparables.
 
 **Estado de producción: NO APTO.** La activación requiere, además, la
 autorización expresa del responsable.
@@ -62,7 +62,7 @@ reales; P2 se exige antes de escalar.
 | S-05 | Separar cuentas en Managed MySQL (app, migrador, backup) | P0 | BLOQ | Preparado: `deploy/digitalocean/mysql-accounts.template`; `init-do-env.sh` genera las contraseñas y el SQL (0600). | Recurso externo (F-05) | Aplicarlo como `doadmin` en staging y comprobar `SHOW GRANTS`. |
 | S-06 | Usuario de pruebas aislado | P0 | PASS | `comercios_storage_test` y `comercios_data02_test` con privilegios solo sobre `comercios_rd_storage_test`, confirmado por el preflight TLS de 2026-11-22. | — | — |
 | S-07 | Aislamiento multiempresa (`business_id`) | P0 | HIST | Casos de SEC-01 y SEC-02 (`1138287`) y `EdgeSecurityTest` dentro de las 483. SEC-03 (contrato de NULL) sigue abierto. | Decisión funcional sobre SEC-03 | Cerrar SEC-03 (S-08). |
-| S-08 | SEC-03: aislamiento entre sucursales y contrato de `branch_id` NULL | P0 | PEND | Reglas del responsable (2026-12-01); diseño en `docs/s08-branch-isolation-proposal.md`. Empresas aisladas y consolidado: **cumplen**. **PR-A fusionado** (PR #3, `9818d5f`): G1, G2, G5, accountant consolidado de solo lectura, supervisor y manager atados a su sucursal, creación fallo-cerrado. **PR-B** (PR #4, borrador): G3 existencias por sucursal (`branch_stocks` alimentado solo por movimientos, venta bloqueada sin existencia local, transferencias entre sucursales) y G4 catálogo compartido. Sin cambios contables. CI del PR #4 run `47033393732` 5/5 PASS (Unit 127, Feature 310 con 2 omitidas, CxC 16, colas 41, restauración 6, TLS 16). | Autorización de fusión del PR #4 (responsable) | Fusionar PR #4 → nuevas imágenes → V-04 en staging. |
+| S-08 | SEC-03: aislamiento entre sucursales y contrato de `branch_id` NULL | P0 | PASS | Reglas del responsable (2026-12-01); diseño y deuda técnica en `docs/s08-branch-isolation-proposal.md`. Empresas aisladas y consolidado: cumplen. **PR-A** (PR #3, `9818d5f`): G1, G2, G5, `branch_id` NULL no visible para sucursales, accountant consolidado de solo lectura, supervisor y manager atados a su sucursal, creación fallo-cerrado. **PR-B** (PR #4): G3 existencias por sucursal (`branch_stocks` alimentado solo por movimientos, venta bloqueada sin existencia local, transferencias atómicas que conservan el total), G4 catálogo compartido, existencia inicial sin sucursal falla cerrada, vistas de stock consolidado ocultas a perfiles de sucursal (`ConsolidatedStockAccess`). Sin cambios contables. CI del PR #4 run `47118406033` 5/5 PASS sobre `ecd4716` (Unit 127, Feature 314 con 2 omitidas, CxC 16, colas 41). Deuda aceptada: alertas, reposición y analítica por sucursal (TD-S08-1 a 4). | — | V-04 en staging con el commit fusionado. |
 | S-09 | Integridad financiera (cobros duplicados, sobrepago, idempotencia, concurrencia) | P0 | PASS | Suite de 2026-11-21 con imagen `20261121b`: Financial 50/201, SaleCredit 42/112, concurrencia CxC 16/16, cola contable 41/41. | — | — |
 | S-10 | Reembolsos, caja y asientos | P0 | HIST | Incluidos en Feature (295) y en las regresiones F1, INF-02 e INF-04. | — | — |
 | S-11 | Legado de INF-05 (ventas antiguas sin evento) y reconciliador | P1 | N/A | Con base vacía (O-07) no hay ventas heredadas sin evento; el reconciliador de outbox sigue activo para ventas nuevas. | — | — |
@@ -147,12 +147,12 @@ Todas las tareas no cerradas. Ninguna reclasificación retira controles de segur
 | O-02 | CRÍTICA | Cubierta con los backups de Managed MySQL; se confirma en V-06. |
 | O-05 | CRÍTICA | Único dato inicial de producción: usuario master con 2FA. |
 | O-06 | CRÍTICA | Autorización expresa del responsable. |
-| S-08 | CRÍTICA | PR-A fusionado (`9818d5f`); PR-B (existencias por sucursal, G3/G4) en el PR #4 pendiente de fusión autorizada. No hay fuga entre empresas. |
+| S-08 | CRÍTICA | Cerrada: PR-A (`9818d5f`) y PR-B (PR #4). Deuda técnica POSPONIBLE: alertas, reposición y analítica por sucursal (ocultas a perfiles de sucursal). |
 | P-09 | CRÍTICA | Cerrada: imágenes escaneadas y publicadas en GHCR; el Droplet no compila. |
 | P-11 | CRÍTICA | Automatiza V-05 en staging y producción. |
 | P-10 | NECESARIA | Control de secretos independiente de la visibilidad del repositorio. |
 | S-12 | NECESARIA | Se verifica dentro de V-05 sin coste adicional. |
-| S-14 | NECESARIA | Decisión tomada: no privatizar con la cuenta Free (ver Riesgos abiertos). Revisar al pasar a una organización o a un plan de pago. |
+| S-14 | NECESARIA | En espera de que el responsable contrate GitHub Pro. Procedimiento exacto en `docs/s14-private-repository.md`. |
 | F-07 | NECESARIA | Endurecimiento SSH; lo aplica `bootstrap-droplet.sh`, solo verificar. |
 | F-10, O-03 | NECESARIA | Monitoreo, alertas y cola atascada; activar `ops-check.sh` y Uptime check. |
 | F-11 | NECESARIA | Rotación de logs; verificación en staging. |
@@ -167,16 +167,17 @@ Todas las tareas no cerradas. Ninguna reclasificación retira controles de segur
 
 Dependencias (→ «habilita»):
 - ~~Fusión del PR #2 → primera publicación de imágenes~~ (hecho, 2026-12-03).
-- ~~S-08 PR-A~~ (fusionado); PR-B (PR #4) CI → fusión autorizada → nuevas imágenes → V-04.
+- ~~S-08 PR-A y PR-B~~ (fusionados) → nuevas imágenes → V-04.
+- GitHub Pro → S-14 (`docs/s14-private-repository.md`); no bloquea staging.
 - F-05 + F-06 (recursos de staging) → V-02 → V-03, V-04, V-05/P-11, V-06, V-07, S-05, F-01, F-07–F-11, O-03.
 - Staging PASS (con el commit que incluye S-08) → recursos de producción → O-05 → O-06.
 
 Orden más eficiente (los pasos 1 y 2 avanzan en paralelo; staging empieza con imágenes de `main` y se revalida solo V-04 tras S-08):
 
 1. ~~Fusionar el PR #2 y el PR #3~~ (hecho 2026-12-03; imágenes `9818d5fdb4a5` en GHCR).
-2. **Responsable:** crear los recursos de staging (configuración A, `docs/digitalocean-plan.md`); en paralelo, revisar y autorizar la fusión del PR #4 (S-08 PR-B) y contratar GitHub Pro (S-14).
+2. **Responsable:** crear los recursos de staging (configuración A, guía paso a paso en `docs/digitalocean-staging-panel.md`); en paralelo, contratar GitHub Pro y aplicar S-14.
 3. **Staging:** `bootstrap-droplet.sh` → `init-do-env.sh` → cuentas MySQL (S-05) → `docker login ghcr.io` de solo lectura → `deploy-do.sh` (P-02, P-04, P-09, F-01, F-09) → `external-check.sh` (V-03, V-05, F-06, F-08, S-12).
-4. **S-08:** PR #4 (PR-B) con CI verde → fusión autorizada → Release images → redespliegue en staging y V-04.
+4. ~~**S-08:** PR #4 fusionado~~ → staging usa directamente las imágenes del commit fusionado; V-04 incluye `docs/staging-validation.md` (sucursales).
 5. **Validación de staging** (`docs/staging-validation.md`): guion funcional (V-04, O-05), rendimiento, respaldo y restauración (V-06, O-02), fallos y rollback (V-07, P-05, P-06), alertas (O-03, F-10).
 6. **Producción** (configuración B): `docs/production-launch.md`, base vacía, master con 2FA, criterios P-1 a P-10 y autorización expresa (O-06).
 
@@ -184,7 +185,7 @@ Orden más eficiente (los pasos 1 y 2 avanzan en paralelo; staging empieza con i
 
 | ID | Riesgo | Prioridad | Estado | Evidencia | Bloqueo | Próxima acción |
 |---|---|---|---|---|---|---|
-| S-14 | Repositorio GitHub `diana229mk/comerciosRD` **público**: expone el código y `PRODUCTION_READINESS_AUDIT.md` con hallazgos de seguridad | P1 | PEND | Cambio autorizado con condiciones; **no aplicado** porque se perderían controles (2026-12-01): (1) con cuenta personal Free, el *secret scanning* y la *push protection* (hoy activos) no existen en repos privados (requieren una organización con GitHub Secret Protection); (2) `main` no tiene protección ni rulesets y, en privado, la protección de ramas exige Pro (~$4/mes); (3) Actions en privado: 2.000 min/mes incluidos; CI consume ~15 min facturables por ejecución (~130/mes gratis; 12 ejecuciones desde el 1 de noviembre); después, $0.006/min. El historial se conserva al cambiar la visibilidad. gitleaks sobre las 29 confirmaciones: 2 hallazgos, ambos ficticios, sin credenciales reales (valores no mostrados). | Decisión del responsable (2026-12-01): contratar GitHub Pro y luego privatizar. Pendiente de que el responsable contrate Pro. | Tras Pro: verificar CI, crear la protección de `main` (PR + checks obligatorios), privatizar, **poner en privado los paquetes GHCR `comercios-rd-php` y `comercios-rd-nginx`** (hoy públicos), mantener gitleaks (P-10) y usar un token de solo lectura (`read:packages`) en el Droplet. Estado 2026-12-03: Pro aún no contratado. |
+| S-14 | Repositorio GitHub `diana229mk/comerciosRD` **público**: expone el código y `PRODUCTION_READINESS_AUDIT.md` con hallazgos de seguridad | P1 | PEND | Cambio autorizado con condiciones; **no aplicado** porque se perderían controles (2026-12-01): (1) con cuenta personal Free, el *secret scanning* y la *push protection* (hoy activos) no existen en repos privados (requieren una organización con GitHub Secret Protection); (2) `main` no tiene protección ni rulesets y, en privado, la protección de ramas exige Pro (~$4/mes); (3) Actions en privado: 2.000 min/mes incluidos; CI consume ~15 min facturables por ejecución (~130/mes gratis; 12 ejecuciones desde el 1 de noviembre); después, $0.006/min. El historial se conserva al cambiar la visibilidad. gitleaks sobre las 29 confirmaciones: 2 hallazgos, ambos ficticios, sin credenciales reales (valores no mostrados). | Decisión del responsable (2026-12-01): contratar GitHub Pro y luego privatizar. Pendiente de que el responsable contrate Pro. | Tras Pro: verificar CI, crear la protección de `main` (PR + checks obligatorios), privatizar, **poner en privado los paquetes GHCR `comercios-rd-php` y `comercios-rd-nginx`** (hoy públicos), mantener gitleaks (P-10) y usar un token de solo lectura (`read:packages`) en el Droplet. Estado 2026-12-03: Pro aún no contratado; procedimiento completo en `docs/s14-private-repository.md`. |
 
 ## Registro
 
@@ -218,3 +219,6 @@ Orden más eficiente (los pasos 1 y 2 avanzan en paralelo; staging empieza con i
 | 2026-12-03 | Fusión autorizada del PR #2 (`8352b54`); CI de `main` falló por GHSA-8h64-cpq2-9h2g (laravel/framework) | Actualización solo del lock a Laravel 12.75.0 (`b2610a3`); `composer audit` limpio |
 | 2026-12-03 | Fusión autorizada del PR #3 (`9818d5f`) | CI de `main` PASS; Release images run `47028475672`: imágenes `9818d5fdb4a5` publicadas (P-09 PASS); gitleaks en `main` run `47027881877` (P-10 PASS). Paquetes GHCR públicos: ver S-14 |
 | 2026-12-03 | S-08 PR-B implementado en el PR #4 (borrador): `branch_stocks`, transferencias entre sucursales, catálogo compartido | Primera CI: 28 fallos por fixtures sin existencia por sucursal y una fuga de contexto previa en `Business::ensureMainBranch()` (corregida con `TenantContext::run`). FEFO sin venta exige contexto del negocio del producto. Run `47033393732` 5/5 PASS (Feature 310, colas 41). Sin fusionar |
+| 2026-12-03 | S-08 PR-B: revisión previa a la fusión | Riesgos hallados y corregidos (`ecd4716`): vistas de alertas, reposición, rotación, IA y paneles leían el consolidado (fuga de existencias de otras sucursales) → ocultas con `ConsolidatedStockAccess`; filtros, orden, exportación, etiquetas, cotizaciones y sustitutos con existencia local; `operationalBranchIdFor` podía crear una «Principal» implícita → falla cerrada. 4 pruebas nuevas. Run `47118406033` 5/5 PASS |
+| 2026-12-03 | S-08 cerrado (PASS); deuda TD-S08-1 a 4 aceptada por el responsable | Fusión autorizada del PR #4; progreso 50,0 % (62,1 % con PREP) |
+| 2026-12-03 | S-14 y guía de staging | `docs/s14-private-repository.md` y `docs/digitalocean-staging-panel.md`; nada contratado ni creado |

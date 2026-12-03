@@ -77,7 +77,7 @@ Cada push a `main` que aprueba CI dispara `.github/workflows/release-images.yml`
 
 `deploy-do.sh` descarga las dos imágenes del commit que tiene el checkout (`git checkout <sha>`), comprueba que su revisión coincide con `git rev-parse HEAD` y las retaguea con el nombre local. Si no existen o no coinciden, aborta antes de tocar Redis, backups o migraciones. `rollback-do.sh` sigue usando los tags locales. Con `COMERCIOS_IMAGE_REGISTRY` vacío vuelve al modo anterior (compilar en el Droplet).
 
-Si el repositorio pasa a privado, el `git clone` del Droplet necesita una *deploy key* de solo lectura.
+Si el repositorio pasa a privado, el `git clone` del Droplet necesita una *deploy key* de solo lectura. Procedimiento completo en [s14-private-repository.md](s14-private-repository.md).
 
 ### Cuentas MySQL
 
