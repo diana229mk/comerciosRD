@@ -1297,7 +1297,7 @@ class FinancialOperationsTest extends TestCase
 
         // S-08 PR-B: el guardado silencioso no registra existencia por sucursal.
         app(\App\Services\BranchStockLedger::class)->apply(
-            (string) $business->id, Product::operationalBranchIdFor($product), (string) $product->id, null, 8, false,
+            (string) $business->id, (string) $business->ensureMainBranch()->id, (string) $product->id, null, 8, false,
         );
 
         return $product;
