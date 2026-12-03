@@ -214,7 +214,7 @@ class QuoteService
                 'price' => (float) $line->unit_price,
                 'cost' => (float) ($product->cost ?? 0),
                 'qty' => (float) $line->quantity,
-                'stock' => (float) ($product->stock ?? 0),
+                'stock' => $product->sellableStockHere($variantId),
                 'barcode' => $product->barcode,
                 'track_stock' => (bool) $product->track_stock,
                 'deduct_on_sale' => $product->shouldDeductStockOnSale(),

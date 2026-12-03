@@ -466,16 +466,25 @@ class Reports extends Page implements HasForms
     {
         $products = Product::query()->where('is_active', true)->get();
 
-        $totalCost = (float) $products->sum(fn (Product $p) => (float) $p->stock * (float) $p->cost);
-        $totalPrice = (float) $products->sum(fn (Product $p) => (float) $p->stock * (float) $p->price);
-        $lowStock = $products->filter(function (Product $p) {
+        // S-08: con una sucursal activa se valora la existencia de esa sucursal.
+        $branchId = app(\App\Services\BranchAccessContext::class)->current()?->effectiveBranchId();
+        $local = $branchId !== null
+            ? app(\App\Services\BranchStockLedger::class)->quantitiesFor($branchId, $products->pluck('id'))
+            : null;
+        $stock = fn (Product $p): float => $local !== null
+            ? (float) ($local[(string) $p->getKey()] ?? 0)
+            : (float) $p->stock;
+
+        $totalCost = (float) $products->sum(fn (Product $p) => $stock($p) * (float) $p->cost);
+        $totalPrice = (float) $products->sum(fn (Product $p) => $stock($p) * (float) $p->price);
+        $lowStock = $products->filter(function (Product $p) use ($stock) {
             if (! $p->track_stock) {
                 return false;
             }
 
-            return (float) $p->stock > 0 && (float) $p->stock <= (float) $p->min_stock;
+            return $stock($p) > 0 && $stock($p) <= (float) $p->min_stock;
         })->count();
-        $outOfStock = $products->filter(fn (Product $p) => $p->track_stock && (float) $p->stock <= 0)->count();
+        $outOfStock = $products->filter(fn (Product $p) => $p->track_stock && $stock($p) <= 0)->count();
 
         return [
             'total_cost' => $totalCost,

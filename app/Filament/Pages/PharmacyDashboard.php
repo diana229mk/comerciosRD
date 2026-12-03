@@ -56,14 +56,15 @@ class PharmacyDashboard extends Page
             ->whereBetween('expires_at', [now()->toDateString(), now()->addDays($nearDays)->toDateString()])
             ->count();
 
-        // Stock bajo
-        $lowStock = Product::query()->where('business_id', $bid)
+        // Stock bajo (total consolidado; S-08: solo en la vista consolidada)
+        $showStock = \App\Support\ConsolidatedStockAccess::allowed();
+        $lowStock = ! $showStock ? null : Product::query()->where('business_id', $bid)
             ->where('is_active', true)
             ->whereRaw('stock <= COALESCE(reorder_point, min_stock, 0)')
             ->where(function ($q) {
                 $q->where('min_stock', '>', 0)->orWhere('reorder_point', '>', 0);
             })->count();
-        $outOfStock = Product::query()->where('business_id', $bid)
+        $outOfStock = ! $showStock ? null : Product::query()->where('business_id', $bid)
             ->where('is_active', true)->where('stock', '<=', 0)->count();
 
         // Ventas hoy y mes

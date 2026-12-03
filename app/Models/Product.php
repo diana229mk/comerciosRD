@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\InventoryBehavior;
 use App\Traits\BelongsToBusiness;
 use App\Services\BranchStockLedger;
+use App\Support\TenantContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -569,7 +571,8 @@ class Product extends Model
 
     /**
      * Sucursal operativa del usuario/sesión; si es ambigua (consolidado con
-     * varias sucursales, jobs), la sucursal principal.
+     * varias sucursales, jobs), la sucursal principal activa. Sin principal
+     * activa falla cerrado: no crea sucursales implícitas.
      */
     public static function operationalBranchIdFor(Model $model): string
     {
@@ -579,8 +582,13 @@ class Product extends Model
         }
 
         $business = Business::withoutGlobalScopes()->findOrFail($model->getAttribute('business_id'));
+        $main = TenantContext::run((string) $business->getKey(), fn () => $business->mainBranch());
 
-        return (string) $business->ensureMainBranch()->getKey();
+        if ($main === null) {
+            throw new \RuntimeException('Selecciona una sucursal para registrar la existencia inicial.');
+        }
+
+        return (string) $main->getKey();
     }
 
     /**
@@ -617,6 +625,29 @@ class Product extends Model
         }
 
         return app(BranchStockLedger::class)->quantity($branchId, (string) $this->getKey(), $variantId);
+    }
+
+    /**
+     * S-08 · Expresión SQL de la existencia que ve el usuario: la de su
+     * sucursal efectiva o, en la vista consolidada, el total.
+     *
+     * @return array{0: string, 1: list<string>}
+     */
+    public static function viewerStockSql(): array
+    {
+        $branchId = app(\App\Services\BranchAccessContext::class)->current()?->effectiveBranchId();
+        $products = DB::getTablePrefix().(new static)->getTable();
+
+        if ($branchId === null) {
+            return ["`{$products}`.`stock`", []];
+        }
+
+        $stocks = DB::getTablePrefix().'branch_stocks';
+
+        return [
+            "COALESCE((SELECT bs.quantity FROM `{$stocks}` bs WHERE bs.branch_id = ? AND bs.product_id = `{$products}`.`id` AND bs.variant_key = ''), 0)",
+            [$branchId],
+        ];
     }
 
     /** Disponible para vender en la sucursal operativa actual. */

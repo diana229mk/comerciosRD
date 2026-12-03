@@ -15,6 +15,7 @@ use App\Services\BranchAccessContext;
 use App\Services\BranchStockLedger;
 use App\Services\InventoryService;
 use App\Services\TransferService;
+use App\Support\ConsolidatedStockAccess;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Auth;
@@ -229,5 +230,85 @@ class S08BranchStockTest extends TestCase
 
         $this->assertSame(10.0, $this->stock($a1, $product));
         $this->assertSame(0, DB::table('branch_stocks')->where('branch_id', $foreign->id)->count());
+    }
+
+    public function test_consolidated_stock_views_are_hidden_from_branch_scoped_viewers(): void
+    {
+        ['owner' => $owner, 'business' => $business, 'a1' => $a1, 'a2' => $a2] = $this->company();
+
+        $this->actAs($owner, $business);
+        $this->assertTrue(ConsolidatedStockAccess::allowed($business));
+
+        $this->actAs($owner, $business, $a1);
+        $this->assertFalse(ConsolidatedStockAccess::allowed($business));
+
+        $this->actAs($this->member($business, 'manager', $a2), $business, $a2);
+        $this->assertFalse(ConsolidatedStockAccess::allowed($business));
+
+        $this->actAs($this->member($business, 'cashier', $a1), $business, $a1);
+        $this->assertFalse(ConsolidatedStockAccess::allowed($business));
+
+        ['business' => $other] = $this->company('Empresa Ajena');
+        $this->assertFalse(ConsolidatedStockAccess::allowed($other));
+    }
+
+    public function test_single_branch_company_keeps_consolidated_stock_views(): void
+    {
+        ['owner' => $owner, 'business' => $business, 'a1' => $a1, 'a2' => $a2] = $this->company('Empresa Una');
+        DB::table('branches')->where('id', $a2->id)->delete();
+
+        $this->actAs($this->member($business, 'cashier', $a1), $business, $a1);
+        $this->assertTrue(ConsolidatedStockAccess::allowed($business));
+    }
+
+    public function test_viewer_stock_filter_uses_the_active_branch_balance(): void
+    {
+        ['owner' => $owner, 'business' => $business, 'a1' => $a1, 'a2' => $a2] = $this->company();
+        $this->actAs($owner, $business, $a1);
+        $product = $this->product($business, 10);
+
+        $outOfStock = function () use ($product): bool {
+            [$sql, $bindings] = Product::viewerStockSql();
+
+            return Product::query()->whereKey($product->id)->whereRaw("{$sql} <= 0", $bindings)->exists();
+        };
+
+        $this->assertFalse($outOfStock());
+
+        $this->actAs($this->member($business, 'cashier', $a2), $business, $a2);
+        $this->assertTrue($outOfStock());
+
+        $this->actAs($owner, $business);
+        $this->assertFalse($outOfStock());
+    }
+
+    public function test_opening_stock_without_resolvable_branch_fails_closed(): void
+    {
+        $owner = User::factory()->create();
+        $business = Business::create([
+            'name' => 'Empresa Sin Matriz',
+            'type' => BusinessType::Colmado,
+            'owner_id' => $owner->id,
+            'is_active' => true,
+        ]);
+        $owner->businesses()->attach($business->id, ['role' => 'owner', 'is_active' => true]);
+        foreach (['B1', 'B2'] as $name) {
+            Branch::withoutBusinessScope()->forceCreate([
+                'business_id' => $business->id, 'name' => $name, 'is_main' => false, 'is_active' => true,
+            ]);
+        }
+        $this->actAs($owner, $business);
+
+        try {
+            $this->product($business, 5, 'PRB-NOMAIN');
+            $this->fail('La existencia inicial sin sucursal debió rechazarse.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('sucursal', $e->getMessage());
+        }
+
+        $this->assertSame(2, Branch::withoutGlobalScopes()->where('business_id', $business->id)->count());
+        $this->assertSame(0, (int) DB::table('branch_stocks')
+            ->whereIn('branch_id', Branch::withoutGlobalScopes()->where('business_id', $business->id)->pluck('id'))
+            ->count());
     }
 }

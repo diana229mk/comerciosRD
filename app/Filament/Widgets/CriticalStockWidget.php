@@ -26,6 +26,12 @@ class CriticalStockWidget extends BaseWidget
 
     protected static ?string $pollingInterval = '60s';
 
+    /** S-08: lista el total consolidado; solo en la vista consolidada. */
+    protected static function requiresConsolidatedStock(): bool
+    {
+        return true;
+    }
+
     protected static function requiredModules(): array
     {
         return ['products'];

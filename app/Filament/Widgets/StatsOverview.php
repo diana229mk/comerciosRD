@@ -64,13 +64,15 @@ class StatsOverview extends BaseWidget
             ->whereIn('status', ['pendiente', 'en_preparacion', 'lista'])
             ->count();
 
-        $outOfStock = Product::query()
+        // S-08: conteos sobre el total consolidado; solo en la vista consolidada.
+        $showStock = \App\Support\ConsolidatedStockAccess::allowed();
+        $outOfStock = ! $showStock ? 0 : Product::query()
             ->where('track_stock', true)
             ->where('is_active', true)
             ->where('stock', '<=', 0)
             ->count();
 
-        $lowStock = Product::query()
+        $lowStock = ! $showStock ? 0 : Product::query()
             ->where('track_stock', true)
             ->where('is_active', true)
             ->where('min_stock', '>', 0)
@@ -116,13 +118,13 @@ class StatsOverview extends BaseWidget
                 ->color($pendingOrders > 0 ? 'warning' : 'success')
                 ->url($ordersUrl),
 
-            Stat::make('Sin stock', (string) $outOfStock)
+            ...($showStock ? [Stat::make('Sin stock', (string) $outOfStock)
                 ->description($lowStock > 0
                     ? $lowStock.' bajo el mínimo · reponer'
                     : 'Productos en cero')
                 ->descriptionIcon('heroicon-m-exclamation-triangle')
                 ->color($outOfStock > 0 ? 'danger' : ($lowStock > 0 ? 'warning' : 'success'))
-                ->url($productsUrl),
+                ->url($productsUrl)] : []),
         ];
 
         if ($tenant && method_exists($tenant, 'isPharmacy') && $tenant->isPharmacy()) {

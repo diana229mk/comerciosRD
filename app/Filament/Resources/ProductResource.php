@@ -19,6 +19,7 @@ use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\Rules\Unique;
@@ -543,7 +544,11 @@ class ProductResource extends Resource
                 Tables\Columns\TextColumn::make('stock')
                     ->label('Stock Actual')
                     ->tooltip('Existencia de la sucursal activa; total consolidado en la vista de casa matriz.')
-                    ->sortable()
+                    ->sortable(query: function (Builder $query, string $direction): Builder {
+                        [$sql, $bindings] = Product::viewerStockSql();
+
+                        return $query->orderByRaw("{$sql} ".($direction === 'desc' ? 'desc' : 'asc'), $bindings);
+                    })
                     ->weight('bold')
                     ->formatStateUsing(fn (Product $record): string => $record->track_stock
                         ? number_format($record->stockInBranch(), 0).' '.($record->unit ?? '')
@@ -727,16 +732,21 @@ class ProductResource extends Resource
 
                 Tables\Filters\Filter::make('stock_bajo')
                     ->label('Stock Bajo o Agotado')
-                    ->query(fn (Builder $query): Builder => $query
-                        ->where('track_stock', true)
-                        ->whereColumn('stock', '<=', 'min_stock'))
+                    ->query(function (Builder $query): Builder {
+                        [$sql, $bindings] = Product::viewerStockSql(); // S-08: sucursal activa
+
+                        return $query->where('track_stock', true)
+                            ->whereRaw("{$sql} <= `".DB::getTablePrefix().$query->getModel()->getTable().'`.`min_stock`', $bindings);
+                    })
                     ->toggle(),
 
                 Tables\Filters\Filter::make('sin_stock')
                     ->label('Sin Stock')
-                    ->query(fn (Builder $query): Builder => $query
-                        ->where('track_stock', true)
-                        ->where('stock', '<=', 0))
+                    ->query(function (Builder $query): Builder {
+                        [$sql, $bindings] = Product::viewerStockSql(); // S-08: sucursal activa
+
+                        return $query->where('track_stock', true)->whereRaw("{$sql} <= 0", $bindings);
+                    })
                     ->toggle(),
 
                 Tables\Filters\SelectFilter::make('unit')

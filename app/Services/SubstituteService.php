@@ -25,7 +25,7 @@ class SubstituteService
             ->get();
 
         return $rows->map(fn ($r) => $r->substitute)
-            ->filter(fn (?Product $p) => $p && $p->is_active && (float) $p->stock >= $requiredQty)
+            ->filter(fn (?Product $p) => $p && $p->is_active && $p->sellableStockHere() >= $requiredQty)
             ->values();
     }
 
@@ -35,7 +35,7 @@ class SubstituteService
      */
     public function check(Product $product, float $requiredQty): array
     {
-        $stock = (float) $product->stock;
+        $stock = $product->sellableStockHere(); // S-08: existencia de la sucursal
         if ($stock >= $requiredQty) {
             return ['ok' => true, 'shortfall' => 0.0, 'substitutes' => collect()];
         }

@@ -15,12 +15,15 @@
             <div class="text-xs uppercase text-purple-700 dark:text-purple-300">Margen del mes</div>
             <div class="text-2xl font-bold">RD$ {{ number_format($d['margin'], 2) }}</div>
         </div>
+        @if ($d['showStock'] ?? false)
         <div class="p-4 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
-            <div class="text-xs uppercase text-gray-700 dark:text-gray-300">Valor inventario</div>
+            <div class="text-xs uppercase text-gray-700 dark:text-gray-300">Valor inventario (consolidado)</div>
             <div class="text-2xl font-bold">RD$ {{ number_format($d['invValue'], 2) }}</div>
         </div>
+        @endif
     </div>
 
+    @if ($d['showStock'] ?? false)
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
         <a href="{{ url()->current().'/../alertas-inventario' }}" class="p-4 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 hover:shadow">
             <div class="text-xs uppercase text-amber-700 dark:text-amber-300">Stock bajo</div>
@@ -35,6 +38,7 @@
             <div class="text-2xl font-bold">{{ $d['dead'] }}</div>
         </a>
     </div>
+    @endif
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
         <x-filament::section>

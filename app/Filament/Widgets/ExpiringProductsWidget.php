@@ -62,6 +62,7 @@ class ExpiringProductsWidget extends BaseWidget
                         : 'warning'),
                 Tables\Columns\TextColumn::make('stock')
                     ->label('Stock')
+                    ->getStateUsing(fn (Product $record): float => $record->stockInBranch())
                     ->alignEnd()
                     ->formatStateUsing(fn ($state, Product $record) => number_format((float) $state, 0).' '.$record->unit),
             ])
