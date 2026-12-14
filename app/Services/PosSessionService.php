@@ -9,6 +9,7 @@ use App\Enums\PaymentMethod;
 use App\Models\Branch;
 use App\Models\Business;
 use App\Models\Customer;
+use App\Models\InventoryMovement;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Quote;
@@ -122,6 +123,10 @@ class PosSessionService
         $code = trim($code);
         if ($code === '') {
             return ['ok' => false, 'action' => 'empty', 'message' => 'Escribe un código o nombre.'];
+        }
+
+        if (($noBranch = $this->branchRequired($business)) !== null) {
+            return $noBranch;
         }
 
         $type = $business->type instanceof BusinessType ? $business->type : null;
@@ -245,6 +250,10 @@ class PosSessionService
      */
     public function scanVariant(Business $business, string $variantId): array
     {
+        if (($noBranch = $this->branchRequired($business)) !== null) {
+            return $noBranch;
+        }
+
         $variant = ProductVariant::query()->whereKey($variantId)->first();
         if (! $variant) {
             return ['ok' => false, 'action' => 'not_found', 'message' => 'Variante no disponible.'];
@@ -717,6 +726,28 @@ class PosSessionService
         }
 
         return null;
+    }
+
+    /**
+     * S-08: la venta exige una sucursal. En la vista consolidada de una
+     * empresa con varias sucursales se avisa al escanear, no al cobrar.
+     *
+     * @return array<string, mixed>|null
+     */
+    protected function branchRequired(Business $business): ?array
+    {
+        $probe = (new Sale)->forceFill(['business_id' => $business->getKey()]);
+
+        if (InventoryMovement::resolveOperationalBranchId($probe) !== null) {
+            return null;
+        }
+
+        return [
+            'ok' => false,
+            'action' => 'blocked',
+            'title' => 'Selecciona una sucursal',
+            'message' => 'Elige la sucursal en el selector del panel antes de vender. La vista consolidada no vende.',
+        ];
     }
 
     /**

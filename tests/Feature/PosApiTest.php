@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\BusinessType;
+use App\Models\Branch;
 use App\Models\Business;
 use App\Models\CashSession;
 use App\Models\Customer;
@@ -161,6 +162,54 @@ class PosApiTest extends TestCase
             ->assertJsonPath('action', 'add')
             ->assertJsonPath('item.barcode', '746000111222')
             ->assertJsonPath('item.image_url', $product->imageUrl());
+    }
+
+    public function test_scan_accepts_upc_a_and_ean13_forms_of_the_same_code(): void
+    {
+        ['business' => $business, 'product' => $product] = $this->seedPos();
+
+        $this->postJson('/caja/'.$business->slug.'/api/scan', ['code' => '0746000111222'])
+            ->assertOk()
+            ->assertJsonPath('item.product_id', (string) $product->id);
+
+        $product->forceFill(['barcode' => '0746000111229'])->saveQuietly();
+        $this->postJson('/caja/'.$business->slug.'/api/scan', ['code' => '746000111229'])
+            ->assertOk()
+            ->assertJsonPath('item.product_id', (string) $product->id);
+    }
+
+    public function test_scan_prefers_the_barcode_over_another_product_sku(): void
+    {
+        ['business' => $business, 'product' => $product] = $this->seedPos();
+        Product::withoutBusinessScope()->forceCreate([
+            'business_id' => $business->id, 'name' => 'Otro', 'sku' => '746000111222',
+            'price' => 50, 'cost' => 20, 'stock' => 5, 'is_active' => true, 'track_stock' => true,
+        ]);
+
+        $this->postJson('/caja/'.$business->slug.'/api/scan', ['code' => '746000111222'])
+            ->assertOk()
+            ->assertJsonPath('item.product_id', (string) $product->id);
+    }
+
+    public function test_scan_in_consolidated_view_asks_for_a_branch_first(): void
+    {
+        ['business' => $business, 'product' => $product] = $this->seedPos();
+        $main = $business->ensureMainBranch();
+        Branch::withoutBusinessScope()->forceCreate([
+            'business_id' => $business->id, 'name' => 'Segunda', 'is_main' => false, 'is_active' => true,
+        ]);
+        session([AuthContextResolver::SESSION_BUSINESS_ID => (string) $business->id]);
+        session()->forget(AuthContextResolver::SESSION_BRANCH_ID);
+
+        $this->postJson('/caja/'.$business->slug.'/api/scan', ['code' => '746000111222'])
+            ->assertStatus(422)
+            ->assertJsonPath('action', 'blocked')
+            ->assertJsonPath('title', 'Selecciona una sucursal');
+
+        session([AuthContextResolver::SESSION_BRANCH_ID => (string) $main->id]);
+        $this->postJson('/caja/'.$business->slug.'/api/scan', ['code' => '746000111222'])
+            ->assertOk()
+            ->assertJsonPath('item.product_id', (string) $product->id);
     }
 
     public function test_checkout_creates_sale_without_livewire_state(): void
