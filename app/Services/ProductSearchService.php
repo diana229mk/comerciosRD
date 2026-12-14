@@ -97,8 +97,34 @@ class ProductSearchService implements ProductSearch
         }
 
         return ScaleMetrics::time('search.exact', function () use ($code, $type): ?array {
-            return $this->findExactQuery($code, $type);
+            foreach (self::codeCandidates($code) as $candidate) {
+                $found = $this->findExactQuery($candidate, $type);
+                if ($found !== null) {
+                    return $found;
+                }
+            }
+
+            return null;
         });
+    }
+
+    /**
+     * El mismo producto puede leerse como UPC-A (12 dígitos) o como EAN-13
+     * con un 0 delante, según cómo esté configurado el lector.
+     *
+     * @return list<string>
+     */
+    public static function codeCandidates(string $code): array
+    {
+        $candidates = [$code];
+
+        if (preg_match('/^\d{12}$/', $code) === 1) {
+            $candidates[] = '0'.$code;
+        } elseif (preg_match('/^0\d{12}$/', $code) === 1) {
+            $candidates[] = substr($code, 1);
+        }
+
+        return $candidates;
     }
 
     /**
@@ -112,6 +138,7 @@ class ProductSearchService implements ProductSearch
         $variant = ProductVariant::query()
             ->where(fn (Builder $q) => $q->where('barcode', $code)->orWhere('sku', $code))
             ->whereHas('product', fn (Builder $q) => $q->active())
+            ->orderByRaw('CASE WHEN barcode = ? THEN 0 ELSE 1 END', [$code])
             ->first();
 
         if ($variant) {
@@ -139,6 +166,8 @@ class ProductSearchService implements ProductSearch
                     $q->orWhere('oem_code', $code);
                 }
             })
+            // El código de barras manda sobre SKU, proveedor y alias.
+            ->orderByRaw('CASE WHEN barcode = ? THEN 0 WHEN sku = ? THEN 1 ELSE 2 END', [$code, $code])
             ->first();
 
         if (! $product) {
